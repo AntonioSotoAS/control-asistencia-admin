@@ -19,6 +19,7 @@ export const actosProcesalesApi = baseApi.injectEndpoints({
         if (params?.expediente) queryParams.expediente = params.expediente;
         if (params?.x_doc_id) queryParams.x_doc_id = params.x_doc_id;
         if (params?.sin_dni) queryParams.sin_dni = 1;
+        if (params?.l_tipo_parte) queryParams.l_tipo_parte = params.l_tipo_parte;
         if (params?.fecha_inicio) queryParams.fecha_inicio = params.fecha_inicio;
         if (params?.fecha_fin) queryParams.fecha_fin = params.fecha_fin;
         if (params?.desde) queryParams.desde = params.desde;
