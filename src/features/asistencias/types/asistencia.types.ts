@@ -1,4 +1,4 @@
-export type MetodoAsistencia = "QR" | "DNI_MANUAL" | "BIOMETRICO" | "MANUAL" | string;
+export type MetodoAsistencia = "PANEL_WEB" | "APP" | string;
 export type EstadoAsistencia = "PRESENTE" | "TARDANZA" | "FALTA" | "JUSTIFICADO" | string;
 
 export interface PersonaInfoAsistencia {
@@ -46,6 +46,25 @@ export interface ListarSesionesParams {
   persona_id?: number;
   hito_id?: number;
   q?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface SesionesPaginacion {
+  total: number;
+  page: number;
+  limit: number;
+  current_page: number;
+  per_page: number;
+  last_page: number;
+  has_more_pages: boolean;
+  from: number | null;
+  to: number | null;
+}
+
+export interface SesionesListado {
+  items: SesionAsistencia[];
+  pagination: SesionesPaginacion;
 }
 
 // Alias de retrocompatibilidad
