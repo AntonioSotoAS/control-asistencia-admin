@@ -17,6 +17,31 @@ export interface SesionJustificacion {
   };
 }
 
+export interface JustificacionesPaginacion {
+  total: number;
+  page: number;
+  limit: number;
+  current_page: number;
+  per_page: number;
+  last_page: number;
+  has_more_pages: boolean;
+  from: number | null;
+  to: number | null;
+}
+
+export interface JustificacionesListado {
+  items: Justificacion[];
+  pagination: JustificacionesPaginacion;
+  resumen: { pendientes: number };
+}
+
+export interface ListarJustificacionesParams {
+  q?: string;
+  estado?: string;
+  page?: number;
+  limit?: number;
+}
+
 export type EstadoJustificacion =
   | "ENVIADA"
   | "PENDIENTE"
@@ -55,6 +80,7 @@ export interface Justificacion {
 export interface RegistrarJustificacionPayload {
   fecha: string;
   motivo: string;
+  persona_id?: number | null;
   sesion_id?: number | null;
   archivo?: File | null;
 }

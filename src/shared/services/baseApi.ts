@@ -21,6 +21,9 @@ if (apiBase) {
   apiBase = "https://sitrad.cortedelsanta.com/api";
 }
 
+/** URL base de la API (termina en /api). Úsala también en llamadas fuera de RTK Query. */
+export const API_BASE_URL = apiBase;
+
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: apiBase,
   prepareHeaders: (headers) => {
@@ -48,6 +51,7 @@ const baseQueryWithReauth: BaseQueryFn<
     if (!url.includes("/login") && !url.includes("/health")) {
       // 1. Despachar logout en Redux y limpiar credenciales
       api.dispatch(logout());
+      api.dispatch({ type: "api/resetApiState" });
 
       // 2. Guardar mensaje para mostrarlo en la pantalla de inicio de sesión
       if (typeof window !== "undefined") {
@@ -71,5 +75,13 @@ export const baseApi = createApi({
   reducerPath: "api",
   baseQuery: baseQueryWithReauth,
   tagTypes: ["Persona", "Hito", "Sesion", "Usuario", "Rol", "Justificacion", "Pantalla", "Faq", "Satisfaccion", "ActoProcesal"],
+  // Los datos sin usar se liberan al minuto (antes se acumulaban 5 min por
+  // cada combinación de filtros/búsqueda). Al volver a una pantalla, si el
+  // dato tiene más de 30 s se pide de nuevo; también al volver a la pestaña
+  // o al recuperar la conexión (requiere setupListeners en store.ts).
+  keepUnusedDataFor: 60,
+  refetchOnFocus: true,
+  refetchOnReconnect: true,
+  refetchOnMountOrArgChange: 30,
   endpoints: () => ({}),
 });

@@ -1,4 +1,5 @@
 import { baseApi } from "@/shared/services/baseApi";
+import { parcharConsultas } from "@/shared/services/cacheListas";
 import type {
   Persona,
   CrearPersonaPayload,
@@ -66,7 +67,10 @@ export const personasApi = baseApi.injectEndpoints({
         }
         return response as Persona;
       },
-      invalidatesTags: [{ type: "Persona", id: "LIST" }],
+      invalidatesTags: [
+        { type: "Persona", id: "LIST" },
+        { type: "Persona", id: "BENEFICIARIOS_LIST" },
+      ],
     }),
 
     actualizarPersona: builder.mutation<Persona, ActualizarPersonaPayload>({
@@ -81,10 +85,46 @@ export const personasApi = baseApi.injectEndpoints({
         }
         return response as Persona;
       },
-      invalidatesTags: (_result, _error, { id }) => [
-        { type: "Persona", id },
-        { type: "Persona", id: "LIST" },
-      ],
+      async onQueryStarted({ id }, { dispatch, getState, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          parcharConsultas(dispatch, getState, "getPersonas", (lista) => {
+            const persona = lista.find((item) => item.id === id) as Persona | undefined;
+            if (persona) Object.assign(persona, data);
+          });
+          parcharConsultas(dispatch, getState, "getBeneficiarios", (borrador, args) => {
+            const lista = Array.isArray(borrador)
+              ? borrador
+              : ((borrador as unknown as { items?: typeof borrador }).items ?? []);
+            const index = lista.findIndex((item) => item.id === id);
+            if (index < 0) return;
+            const filtros = (args ?? {}) as { q?: string; seguimiento?: string };
+            const q = (filtros.q ?? "").trim().toLowerCase();
+            const seguimiento = filtros.seguimiento;
+            const texto = `${data.nombre} ${data.dni} ${data.expediente ?? ""}`.toLowerCase();
+            const saleDelFiltro =
+              (q.length > 0 && !texto.includes(q)) ||
+              (Boolean(seguimiento) &&
+                seguimiento !== "TODOS" &&
+                data.seguimiento !== seguimiento);
+            if (saleDelFiltro) {
+              lista.splice(index, 1);
+              return;
+            }
+            Object.assign(lista[index], {
+              nombre: data.nombre,
+              dni: data.dni,
+              email: data.email,
+              telefono: data.telefono,
+              expediente: data.expediente,
+              juzgado: data.juzgado,
+              seguimiento: data.seguimiento,
+            });
+          });
+        } catch {
+          // Si el servidor rechaza el cambio, las listas siguen como estaban.
+        }
+      },
     }),
 
     registrarPersonaYCuenta: builder.mutation<
@@ -104,6 +144,7 @@ export const personasApi = baseApi.injectEndpoints({
       },
       invalidatesTags: [
         { type: "Persona", id: "LIST" },
+        { type: "Persona", id: "BENEFICIARIOS_LIST" },
         { type: "Usuario", id: "LIST" },
       ],
     }),
@@ -116,6 +157,7 @@ export const personasApi = baseApi.injectEndpoints({
       // Eliminar persona también afecta su usuario y sesiones según el backend
       invalidatesTags: [
         { type: "Persona", id: "LIST" },
+        { type: "Persona", id: "BENEFICIARIOS_LIST" },
         { type: "Usuario", id: "LIST" },
         { type: "Sesion", id: "LIST" },
       ],

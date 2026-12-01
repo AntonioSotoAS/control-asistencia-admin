@@ -10,7 +10,7 @@ import type {
 export const pantallasApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     // GET /api/mis-pantallas (Pantallas permitidas para el usuario autenticado)
-    getMisPantallas: builder.query<Pantalla[], void>({
+    getMisPantallas: builder.query<Pantalla[], string | number>({
       query: () => "/mis-pantallas",
       transformResponse: (response: unknown): Pantalla[] => {
         if (Array.isArray(response)) {
@@ -26,7 +26,10 @@ export const pantallasApi = baseApi.injectEndpoints({
         }
         return [];
       },
-      providesTags: [{ type: "Pantalla" as const, id: "USER_LIST" }],
+      providesTags: (_result, _error, usuarioId) => [
+        { type: "Pantalla" as const, id: `USER_${usuarioId}` },
+        { type: "Pantalla" as const, id: "MIS" },
+      ],
     }),
 
     // GET /api/pantallas (Catálogo completo de pantallas)
@@ -119,7 +122,8 @@ export const pantallasApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: (_result, _error, { rolId }) => [
         { type: "Pantalla", id: `ROL_${rolId}` },
-        { type: "Pantalla", id: "USER_LIST" },
+        { type: "Pantalla", id: "MIS" },
+        { type: "Pantalla", id: "LIST" },
         { type: "Rol", id: rolId },
         { type: "Rol", id: "LIST" },
       ],

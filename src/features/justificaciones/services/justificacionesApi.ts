@@ -1,6 +1,9 @@
 import { baseApi } from "@/shared/services/baseApi";
 import type {
   Justificacion,
+  JustificacionesListado,
+  JustificacionesPaginacion,
+  ListarJustificacionesParams,
   RegistrarJustificacionPayload,
 } from "../types/justificacion.types";
 
@@ -90,6 +93,58 @@ export const justificacionesApi = baseApi.injectEndpoints({
           : [{ type: "Justificacion", id: "LIST" }],
     }),
 
+    getJustificacionesPaginadas: builder.query<JustificacionesListado, ListarJustificacionesParams | void>({
+      query: (params) => {
+        const queryParams: Record<string, string | number> = {
+          page: params?.page && params.page > 0 ? params.page : 1,
+          limit: params?.limit && params.limit > 0 ? params.limit : 15,
+        };
+        if (params?.q?.trim()) queryParams.q = params.q.trim();
+        if (params?.estado && params.estado !== "TODOS") queryParams.estado = params.estado;
+
+        return { url: "/justificaciones", params: queryParams };
+      },
+      transformResponse: (response: unknown): JustificacionesListado => {
+        const cuerpo =
+          response && typeof response === "object"
+            ? (response as {
+                data?: unknown;
+                pagination?: Partial<JustificacionesPaginacion>;
+                resumen?: { pendientes?: number };
+              })
+            : {};
+        const crudo = Array.isArray(cuerpo.data) ? cuerpo.data : [];
+        const items = crudo.map((item) =>
+          normalizeJustificacion(item as Partial<Justificacion> & Record<string, unknown>),
+        );
+        const paginacion = cuerpo.pagination ?? {};
+        const total = Number(paginacion.total ?? items.length);
+
+        return {
+          items,
+          pagination: {
+            total,
+            page: Number(paginacion.page ?? paginacion.current_page ?? 1),
+            limit: Number(paginacion.limit ?? paginacion.per_page ?? items.length),
+            current_page: Number(paginacion.current_page ?? paginacion.page ?? 1),
+            per_page: Number(paginacion.per_page ?? paginacion.limit ?? items.length),
+            last_page: Number(paginacion.last_page ?? 1),
+            has_more_pages: Boolean(paginacion.has_more_pages),
+            from: paginacion.from ?? (total > 0 ? 1 : null),
+            to: paginacion.to ?? (total > 0 ? items.length : null),
+          },
+          resumen: { pendientes: Number(cuerpo.resumen?.pendientes ?? 0) },
+        };
+      },
+      providesTags: (result) =>
+        result
+          ? [
+              ...result.items.map(({ id }) => ({ type: "Justificacion" as const, id })),
+              { type: "Justificacion", id: "LIST" },
+            ]
+          : [{ type: "Justificacion", id: "LIST" }],
+    }),
+
     registrarJustificacion: builder.mutation<
       Justificacion,
       FormData | RegistrarJustificacionPayload
@@ -103,6 +158,9 @@ export const justificacionesApi = baseApi.injectEndpoints({
           finalBody = new FormData();
           finalBody.append("fecha", body.fecha);
           finalBody.append("motivo", body.motivo);
+          if (body.persona_id !== undefined && body.persona_id !== null) {
+            finalBody.append("persona_id", String(body.persona_id));
+          }
           if (body.sesion_id !== undefined && body.sesion_id !== null) {
             finalBody.append("sesion_id", String(body.sesion_id));
           }
@@ -124,5 +182,6 @@ export const justificacionesApi = baseApi.injectEndpoints({
 
 export const {
   useGetJustificacionesQuery,
+  useGetJustificacionesPaginadasQuery,
   useRegistrarJustificacionMutation,
 } = justificacionesApi;

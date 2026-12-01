@@ -1,4 +1,5 @@
 import { baseApi } from "@/shared/services/baseApi";
+import type { Beneficiario } from "@/features/beneficiarios/types/beneficiario.types";
 import type {
   HitoAdmin,
   SesionHitoAdmin,
@@ -237,6 +238,37 @@ export const hitosApi = baseApi.injectEndpoints({
       ],
     }),
 
+    definirSesionesHito: builder.mutation<Beneficiario, { personaId: number; sesiones: number }>({
+      query: ({ personaId, sesiones }) => ({
+        url: `/beneficiarios/${personaId}/sesiones`,
+        method: "PUT",
+        body: { sesiones },
+      }),
+      transformResponse: (response: unknown): Beneficiario => {
+        if (response && typeof response === "object" && "data" in response) {
+          return (response as { data: Beneficiario }).data;
+        }
+        return response as Beneficiario;
+      },
+      invalidatesTags: [
+        { type: "Persona", id: "BENEFICIARIOS_LIST" },
+        { type: "Hito", id: "LIST" },
+        { type: "Sesion", id: "LIST" },
+      ],
+    }),
+
+    eliminarHito: builder.mutation<{ message?: string }, number>({
+      query: (id) => ({
+        url: `/hitos/${id}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: [
+        { type: "Persona", id: "BENEFICIARIOS_LIST" },
+        { type: "Hito", id: "LIST" },
+        { type: "Sesion", id: "LIST" },
+      ],
+    }),
+
     // Alias para compatibilidad general
     getHitos: builder.query<HitoAdmin[], void>({
       query: () => "/admin/hitos",
@@ -261,5 +293,7 @@ export const {
   useAgendarFechasHitoMutation,
   useEditarFechasHitoMutation,
   useRevisarFechasHitoMutation,
+  useDefinirSesionesHitoMutation,
+  useEliminarHitoMutation,
   useGetHitosQuery,
 } = hitosApi;
