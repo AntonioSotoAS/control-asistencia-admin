@@ -3,6 +3,8 @@ export interface UserProfile {
   identificador?: string;
   nombre?: string;
   rol?: "superadmin" | "admin" | "asistente" | "beneficiario" | "juez" | string;
+  /** Asistente autorizado a editar datos y eliminar sesiones de beneficiarios. */
+  gestiona_beneficiarios?: boolean;
   correo?: string;
   email?: string;
   dni?: string;
