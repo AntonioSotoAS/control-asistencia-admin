@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router";
+import { useAppSelector } from "@/app/hooks";
+import { esSuperadmin } from "@/features/auth/puedeGestionar";
 import { UsuariosTable } from "../components/UsuariosTable";
 import { UsuarioModal } from "../components/UsuarioModal";
 import { EliminarUsuarioModal } from "../components/EliminarUsuarioModal";
@@ -13,7 +15,6 @@ import {
   UserPlus,
   Search,
   RefreshCw,
-  CheckCircle2,
   Filter,
 } from "lucide-react";
 import { cn } from "@/shared/utils/cn";
@@ -23,6 +24,7 @@ import {
   useCrearUsuarioMutation,
   useActualizarUsuarioMutation,
   useEliminarUsuarioMutation,
+  useGestionBeneficiariosMutation,
 } from "../services/usuariosApi";
 import {
   useGetPersonasQuery,
@@ -34,12 +36,15 @@ import type {
   ActualizarUsuarioPayload,
 } from "../types/usuario.types";
 import type { Persona } from "@/features/personas/types/persona.types";
+import { notify, mensajeDeError } from "@/shared/notify";
 
 interface CuentasAccesoPageProps {
   defaultTab?: "cuentas" | "personas";
 }
 
 export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageProps) {
+  const authUser = useAppSelector((state) => state.auth.user);
+  const puedeOtorgarPrivilegio = esSuperadmin(authUser);
   const [searchParams, setSearchParams] = useSearchParams();
   const paramTab = searchParams.get("tab") as "cuentas" | "personas" | null;
 
@@ -67,12 +72,8 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
   const debouncedQuery = useDebounce(searchQuery, 400);
 
   // Notificaciones Toast
-  const [notification, setNotification] = useState<string | null>(null);
   const showNotification = (msg: string) => {
-    setNotification(msg);
-    setTimeout(() => {
-      setNotification(null);
-    }, 4500);
+    notify.success(msg);
   };
 
   const queryArg = {
@@ -88,7 +89,7 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
     isError: isErrorUsuarios,
     error: errorUsuarios,
     refetch: refetchUsuarios,
-  } = useGetUsuariosQuery(activeTab === "cuentas" ? queryArg : undefined);
+  } = useGetUsuariosQuery(queryArg, { skip: activeTab !== "cuentas" });
 
   const {
     data: personas = [],
@@ -97,7 +98,7 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
     isError: isErrorPersonas,
     error: errorPersonas,
     refetch: refetchPersonas,
-  } = useGetPersonasQuery(activeTab === "personas" ? queryArg : undefined);
+  } = useGetPersonasQuery(queryArg, { skip: activeTab !== "personas" });
 
   // Conteo de usuarios por rol para las insignias
   const roleCounts = useMemo(() => {
@@ -147,6 +148,9 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
   const [crearUsuario, { isLoading: isCreatingUsuario }] = useCrearUsuarioMutation();
   const [actualizarUsuario, { isLoading: isUpdatingUsuario }] = useActualizarUsuarioMutation();
   const [eliminarUsuario, { isLoading: isDeletingUsuario }] = useEliminarUsuarioMutation();
+  const [gestionBeneficiarios, { isLoading: guardandoPrivilegio }] =
+    useGestionBeneficiariosMutation();
+  const [privilegioEnCurso, setPrivilegioEnCurso] = useState<number | null>(null);
 
   // Mutations Personas
   const [eliminarPersona, { isLoading: isDeletingPersona }] = useEliminarPersonaMutation();
@@ -177,24 +181,35 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
     setDeletingUsuario(u);
   };
 
+  const handleToggleGestion = async (usuario: Usuario, gestiona: boolean) => {
+    setPrivilegioEnCurso(usuario.id);
+    try {
+      await gestionBeneficiarios({ id: usuario.id, gestiona }).unwrap();
+      showNotification(
+        gestiona
+          ? "El asistente ya puede editar datos y eliminar sesiones de los beneficiarios."
+          : "Se quitó el privilegio de gestión de beneficiarios.",
+      );
+    } catch (err: unknown) {
+      notify.error(mensajeDeError(err, "No se pudo cambiar el privilegio."));
+    } finally {
+      setPrivilegioEnCurso(null);
+    }
+  };
+
   const handleSaveUsuarioCreate = async (payload: CrearUsuarioPayload) => {
     await crearUsuario(payload).unwrap();
     showNotification("Cuenta de acceso creada exitosamente.");
-    refetchUsuarios();
-    refetchPersonas();
   };
 
   const handleSaveUsuarioUpdate = async (payload: ActualizarUsuarioPayload) => {
     await actualizarUsuario(payload).unwrap();
     showNotification("Cuenta de usuario actualizada correctamente.");
-    refetchUsuarios();
   };
 
   const handleConfirmDeleteUsuario = async (id: number) => {
     await eliminarUsuario(id).unwrap();
     showNotification("Cuenta de acceso eliminada satisfactoriamente.");
-    refetchUsuarios();
-    refetchPersonas();
   };
 
   // Editar persona
@@ -210,8 +225,6 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
   const handleConfirmDeletePersona = async (id: number) => {
     await eliminarPersona(id).unwrap();
     showNotification("Persona eliminada del padrón satisfactoriamente.");
-    refetchPersonas();
-    refetchUsuarios();
   };
 
   const handleRefresh = () => {
@@ -229,13 +242,6 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
 
   return (
     <div className="space-y-6">
-      {/* Toast Notificación */}
-      {notification && (
-        <div className="p-4 rounded-tile bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2.5 animate-in fade-in shadow-xs">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{notification}</span>
-        </div>
-      )}
 
       {/* Cabecera Principal y Barra de Búsqueda */}
       <div className="bg-white p-5 rounded-tile border border-linea/80 shadow-xs space-y-4">
@@ -406,6 +412,9 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
           onEdit={handleEditUsuario}
           onDelete={handleDeleteUsuario}
           onRetry={() => refetchUsuarios()}
+          puedeOtorgarPrivilegio={puedeOtorgarPrivilegio}
+          privilegioEnCurso={guardandoPrivilegio ? privilegioEnCurso : null}
+          onToggleGestion={handleToggleGestion}
         />
       ) : (
         <PersonasTable
@@ -430,8 +439,6 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
         personaToEdit={editingPersona}
         onSuccess={(msg) => {
           showNotification(msg);
-          refetchUsuarios();
-          refetchPersonas();
         }}
       />
 

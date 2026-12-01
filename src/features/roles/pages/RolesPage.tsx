@@ -4,7 +4,7 @@ import { RolModal } from "../components/RolModal";
 import { EliminarRolModal } from "../components/EliminarRolModal";
 import { AsignarPantallasModal } from "@/features/pantallas";
 import { Button } from "@/components/ui";
-import { Plus, Search, RefreshCw, CheckCircle2 } from "lucide-react";
+import { Plus, Search, RefreshCw } from "lucide-react";
 import { useDebounce } from "@/shared/hooks/useDebounce";
 import {
   useGetRolesQuery,
@@ -17,6 +17,7 @@ import type {
   CrearRolPayload,
   ActualizarRolPayload,
 } from "../types/rol.types";
+import { notify } from "@/shared/notify";
 
 export function RolesPage() {
   const [searchTerm, setSearchTerm] = useState("");
@@ -26,7 +27,6 @@ export function RolesPage() {
   const [editingRol, setEditingRol] = useState<Rol | null>(null);
   const [deletingRol, setDeletingRol] = useState<Rol | null>(null);
   const [selectedRolForPermisos, setSelectedRolForPermisos] = useState<Rol | null>(null);
-  const [notification, setNotification] = useState<string | null>(null);
 
   // Consulta directa a la API GET /api/roles
   const {
@@ -43,10 +43,7 @@ export function RolesPage() {
   const [eliminarRol, { isLoading: isDeleting }] = useEliminarRolMutation();
 
   const showNotification = (msg: string) => {
-    setNotification(msg);
-    setTimeout(() => {
-      setNotification(null);
-    }, 4000);
+    notify.success(msg);
   };
 
   // Filtrado local según la búsqueda por código o nombre
@@ -91,13 +88,6 @@ export function RolesPage() {
 
   return (
     <div className="space-y-6">
-      {/* Alerta de notificación */}
-      {notification && (
-        <div className="p-4 rounded-tile bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2.5 animate-in fade-in shadow-xs">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{notification}</span>
-        </div>
-      )}
 
       {/* Cabecera y Barra de Filtro */}
       <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 bg-white p-5 rounded-tile border border-linea/80 shadow-xs">
@@ -107,6 +97,11 @@ export function RolesPage() {
           </h2>
           <p className="text-xs text-olivo mt-0.5">
             Definición de permisos y tipos de usuario disponibles en el sistema.
+          </p>
+          <p className="text-xs text-carbon/80 mt-2 max-w-xl">
+            Asistente y juez trabajan solo en Beneficiarios: agregan, editan
+            y dan seguimiento al padrón. Cuentas de acceso queda para admin y
+            superadmin.
           </p>
         </div>
 
