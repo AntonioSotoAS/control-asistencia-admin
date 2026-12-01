@@ -1,0 +1,110 @@
+/* Tema institucional SIGMA-T para el tutorial (driver.js) */
+
+.driver-popover.sigma-tour {
+  font-family: "Nunito Variable", "Nunito", system-ui, sans-serif;
+  background: #ffffff;
+  color: #4a4a4a;
+  border: 1px solid #e4e0ea;
+  border-top: 4px solid var(--color-guinda, #562599);
+  border-radius: 14px;
+  padding: 18px 18px 14px;
+  max-width: 360px;
+  box-shadow: 0 18px 40px -12px rgba(38, 18, 66, 0.35);
+}
+
+.driver-popover.sigma-tour .driver-popover-title {
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 900;
+  color: #2b2b2b;
+  line-height: 1.3;
+  padding-right: 22px;
+}
+
+.driver-popover.sigma-tour .driver-popover-description {
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #5b5b5b;
+  margin-top: 6px;
+}
+
+.driver-popover.sigma-tour .driver-popover-description b {
+  color: var(--color-guinda, #562599);
+  font-weight: 800;
+}
+
+.driver-popover.sigma-tour .driver-popover-description kbd {
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  padding: 1px 5px;
+  border: 1px solid #d8d3e0;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: #faf9fc;
+}
+
+.driver-popover.sigma-tour .driver-popover-progress-text {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--color-guinda, #562599);
+  background: var(--color-guinda-soft, #f4eefb);
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.driver-popover.sigma-tour .driver-popover-footer {
+  margin-top: 16px;
+}
+
+.driver-popover.sigma-tour .driver-popover-footer button {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  text-shadow: none;
+  border-radius: 8px;
+  padding: 6px 12px;
+  border: 1px solid #d8d3e0;
+  background: #ffffff;
+  color: #4a4a4a;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.driver-popover.sigma-tour .driver-popover-footer button:hover,
+.driver-popover.sigma-tour .driver-popover-footer button:focus {
+  background: #f6f4f9;
+}
+
+.driver-popover.sigma-tour .driver-popover-footer .driver-popover-next-btn {
+  background: var(--color-guinda, #562599);
+  border-color: var(--color-guinda, #562599);
+  color: #ffffff;
+}
+
+.driver-popover.sigma-tour .driver-popover-footer .driver-popover-next-btn:hover,
+.driver-popover.sigma-tour .driver-popover-footer .driver-popover-next-btn:focus {
+  background: var(--color-guinda-dark, #431c79);
+  border-color: var(--color-guinda-dark, #431c79);
+}
+
+.driver-popover.sigma-tour .driver-popover-close-btn {
+  color: #9a93a6;
+  top: 8px;
+  right: 8px;
+}
+
+.driver-popover.sigma-tour .driver-popover-close-btn:hover {
+  color: var(--color-guinda, #562599);
+}
+
+/* Flecha con el color del borde superior / fondo blanco */
+.driver-popover.sigma-tour .driver-popover-arrow-side-left.driver-popover-arrow { border-left-color: #ffffff; }
+.driver-popover.sigma-tour .driver-popover-arrow-side-right.driver-popover-arrow { border-right-color: #ffffff; }
+.driver-popover.sigma-tour .driver-popover-arrow-side-top.driver-popover-arrow { border-top-color: #ffffff; }
+.driver-popover.sigma-tour .driver-popover-arrow-side-bottom.driver-popover-arrow { border-bottom-color: var(--color-guinda, #562599); }
+
+@media (max-width: 480px) {
+  .driver-popover.sigma-tour {
+    max-width: calc(100vw - 32px);
+  }
+}

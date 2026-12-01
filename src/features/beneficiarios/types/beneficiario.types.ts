@@ -5,6 +5,13 @@ export type SeguimientoTipo =
   | "incumplimiento"
   | "culminado";
 
+export interface SesionFechaBeneficiario {
+  id: number;
+  numero?: number | null;
+  fecha?: string | null;
+  asistio?: boolean;
+}
+
 export interface BeneficiarioHito {
   id: number;
   titulo: string;
@@ -15,6 +22,7 @@ export interface BeneficiarioHito {
   completado: boolean;
   revision: string | null;
   estado: string;
+  sesiones?: SesionFechaBeneficiario[];
 }
 
 export interface BeneficiarioUsuario {
@@ -46,4 +54,31 @@ export interface BeneficiarioFilterParams {
   q?: string;
   seguimiento?: string;
   estado?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface BeneficiariosPaginacion {
+  total: number;
+  page: number;
+  limit: number;
+  current_page: number;
+  per_page: number;
+  last_page: number;
+  has_more_pages: boolean;
+  from: number | null;
+  to: number | null;
+}
+
+export interface BeneficiariosResumen {
+  total: number;
+  en_curso: number;
+  alertas: number;
+  cumplen: number;
+}
+
+export interface BeneficiariosListado {
+  items: Beneficiario[];
+  pagination: BeneficiariosPaginacion;
+  resumen: BeneficiariosResumen;
 }
