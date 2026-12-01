@@ -1,4 +1,5 @@
 import { baseApi } from "@/shared/services/baseApi";
+import { parcharConsultas } from "@/shared/services/cacheListas";
 import type {
   Usuario,
   CrearUsuarioPayload,
@@ -59,7 +60,11 @@ export const usuariosApi = baseApi.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: [{ type: "Usuario", id: "LIST" }],
+      invalidatesTags: [
+        { type: "Usuario", id: "LIST" },
+        { type: "Persona", id: "LIST" },
+        { type: "Persona", id: "BENEFICIARIOS_LIST" },
+      ],
     }),
 
     actualizarUsuario: builder.mutation<Usuario, ActualizarUsuarioPayload>({
@@ -68,10 +73,23 @@ export const usuariosApi = baseApi.injectEndpoints({
         method: "PUT",
         body,
       }),
-      invalidatesTags: (_result, _error, { id }) => [
-        { type: "Usuario", id },
-        { type: "Usuario", id: "LIST" },
-      ],
+      transformResponse: (response: unknown): Usuario => {
+        if (response && typeof response === "object" && "data" in response) {
+          return (response as { data: Usuario }).data;
+        }
+        return response as Usuario;
+      },
+      async onQueryStarted({ id }, { dispatch, getState, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          parcharConsultas(dispatch, getState, "getUsuarios", (lista) => {
+            const usuario = lista.find((item) => item.id === id);
+            if (usuario) Object.assign(usuario, data);
+          });
+        } catch {
+          // El servidor rechazó el cambio: la tabla conserva la fila anterior.
+        }
+      },
     }),
 
     eliminarUsuario: builder.mutation<{ message?: string }, number>({
@@ -79,7 +97,45 @@ export const usuariosApi = baseApi.injectEndpoints({
         url: `/usuarios/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: [{ type: "Usuario", id: "LIST" }],
+      invalidatesTags: [
+        { type: "Usuario", id: "LIST" },
+        { type: "Persona", id: "LIST" },
+        { type: "Persona", id: "BENEFICIARIOS_LIST" },
+      ],
+    }),
+
+    gestionBeneficiarios: builder.mutation<
+      Usuario,
+      { id: number; gestiona: boolean }
+    >({
+      query: ({ id, gestiona }) => ({
+        url: `/usuarios/${id}/gestion-beneficiarios`,
+        method: "PUT",
+        body: { gestiona },
+      }),
+      transformResponse: (response: unknown): Usuario => {
+        if (response && typeof response === "object" && "data" in response) {
+          return (response as { data: Usuario }).data;
+        }
+        return response as Usuario;
+      },
+      async onQueryStarted({ id, gestiona }, { dispatch, getState, queryFulfilled }) {
+        const parches = parcharConsultas(dispatch, getState, "getUsuarios", (lista) => {
+          const usuario = lista.find((item) => item.id === id) as
+            | (typeof lista[number] & { gestiona_beneficiarios?: boolean })
+            | undefined;
+          if (usuario) usuario.gestiona_beneficiarios = gestiona;
+        });
+        try {
+          const { data } = await queryFulfilled;
+          parcharConsultas(dispatch, getState, "getUsuarios", (lista) => {
+            const usuario = lista.find((item) => item.id === id);
+            if (usuario) Object.assign(usuario, data);
+          });
+        } catch {
+          parches.forEach((parche) => parche.undo());
+        }
+      },
     }),
   }),
 });
@@ -90,4 +146,5 @@ export const {
   useCrearUsuarioMutation,
   useActualizarUsuarioMutation,
   useEliminarUsuarioMutation,
+  useGestionBeneficiariosMutation,
 } = usuariosApi;

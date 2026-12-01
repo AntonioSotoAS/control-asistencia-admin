@@ -27,6 +27,8 @@ export interface Usuario {
   identificador: string;
   rol: RolUsuario;
   estado: EstadoUsuario;
+  /** Privilegio que un superadmin otorga a un asistente. */
+  gestiona_beneficiarios?: boolean;
   created_at?: string;
   updated_at?: string;
   persona?: PersonaInfo;
