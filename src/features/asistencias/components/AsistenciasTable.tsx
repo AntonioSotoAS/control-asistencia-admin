@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Table,
   TableHeader,
@@ -7,22 +8,27 @@ import {
   TableCell,
   Badge,
 } from "@/components/ui";
-import { CalendarCheck, CalendarClock, Upload } from "lucide-react";
+import { CalendarCheck, CalendarClock, Trash2, Upload } from "lucide-react";
 import type { Asistencia } from "../types/asistencia.types";
 
 interface AsistenciasTableProps {
   asistencias: Asistencia[];
   isLoading?: boolean;
+  eliminandoId?: number | null;
   onMarcarSesion?: (sesion: Asistencia) => void;
   onEditarFecha?: (sesion: Asistencia) => void;
+  onEliminarAsistencia?: (sesion: Asistencia) => Promise<void> | void;
 }
 
 export function AsistenciasTable({
   asistencias,
   isLoading,
+  eliminandoId,
   onMarcarSesion,
   onEditarFecha,
+  onEliminarAsistencia,
 }: AsistenciasTableProps) {
+  const [confirmarId, setConfirmarId] = useState<number | null>(null);
   if (isLoading) {
     return (
       <div className="bg-white rounded-tile border border-linea p-12 text-center text-olivo">
@@ -178,6 +184,38 @@ export function AsistenciasTable({
                       <Upload className="w-3.5 h-3.5" />
                       <span>{item.comprobante ? "Actualizar Prueba" : "Subir Prueba"}</span>
                     </button>
+                  )}
+                  {onEliminarAsistencia && (asistio || item.comprobante) && (
+                    confirmarId === item.id ? (
+                      <span className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={eliminandoId === item.id}
+                          onClick={() => {
+                            void Promise.resolve(onEliminarAsistencia(item)).then(() => setConfirmarId(null));
+                          }}
+                          className="px-2 py-1.5 rounded-lg bg-rose-700 text-white font-bold text-xs cursor-pointer disabled:opacity-60"
+                        >
+                          {eliminandoId === item.id ? "Eliminando..." : "Eliminar"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmarId(null)}
+                          className="px-2 py-1.5 rounded-lg border border-linea text-xs font-bold text-carbon cursor-pointer"
+                        >
+                          No
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmarId(item.id)}
+                        className="p-1.5 rounded-lg border border-rose-700 bg-rose-700 text-white hover:bg-rose-800 transition cursor-pointer"
+                        title="Eliminar la asistencia y el archivo de prueba. La fecha de la sesión se conserva."
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )
                   )}
                 </div>
               </TableCell>

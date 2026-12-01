@@ -8,7 +8,6 @@ import {
   Plus,
   Search,
   RefreshCw,
-  CheckCircle2,
   Layers,
   ShieldCheck,
   LayoutGrid,
@@ -27,6 +26,7 @@ import type {
   ActualizarPantallaPayload,
 } from "../types/pantalla.types";
 import type { Rol } from "@/features/roles/types/rol.types";
+import { notify, mensajeDeError } from "@/shared/notify";
 
 export function PantallasPage() {
   const [activeTab, setActiveTab] = useState<"permisos" | "catalogo">("permisos");
@@ -37,7 +37,6 @@ export function PantallasPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingPantalla, setEditingPantalla] = useState<Pantalla | null>(null);
   const [selectedRolForPermisos, setSelectedRolForPermisos] = useState<Rol | null>(null);
-  const [notification, setNotification] = useState<string | null>(null);
 
   // Consulta al catálogo de pantallas GET /api/pantallas
   const {
@@ -57,10 +56,7 @@ export function PantallasPage() {
   const [eliminarPantalla] = useEliminarPantallaMutation();
 
   const showNotification = (msg: string) => {
-    setNotification(msg);
-    setTimeout(() => {
-      setNotification(null);
-    }, 4000);
+    notify.success(msg);
   };
 
   const filteredPantallas = useMemo(() => {
@@ -97,8 +93,7 @@ export function PantallasPage() {
         await eliminarPantalla(pantalla.id).unwrap();
         showNotification("Pantalla eliminada del sistema.");
       } catch (err: unknown) {
-        const error = err as { data?: { message?: string; mensaje?: string } };
-        alert(error?.data?.message || error?.data?.mensaje || "No se pudo eliminar la pantalla.");
+        notify.error(mensajeDeError(err, "No se pudo eliminar la pantalla."));
       }
     }
   };
@@ -115,13 +110,6 @@ export function PantallasPage() {
 
   return (
     <div className="space-y-6">
-      {/* Alerta de notificación */}
-      {notification && (
-        <div className="p-4 rounded-tile bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2.5 animate-in fade-in shadow-xs">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{notification}</span>
-        </div>
-      )}
 
       {/* Cabecera Principal */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-tile border border-linea/80 shadow-xs">

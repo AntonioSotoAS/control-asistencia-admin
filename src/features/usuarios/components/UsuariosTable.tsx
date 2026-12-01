@@ -27,6 +27,10 @@ interface UsuariosTableProps {
   onDelete: (usuario: Usuario) => void;
   onAsignarRol?: (usuario: Usuario) => void;
   onRetry?: () => void;
+  /** Solo el superadmin ve y cambia este privilegio en los asistentes. */
+  puedeOtorgarPrivilegio?: boolean;
+  privilegioEnCurso?: number | null;
+  onToggleGestion?: (usuario: Usuario, gestiona: boolean) => void;
 }
 
 export function UsuariosTable({
@@ -37,6 +41,7 @@ export function UsuariosTable({
   onEdit,
   onDelete,
   onRetry,
+  puedeOtorgarPrivilegio = false,
 }: UsuariosTableProps) {
   if (isLoading) {
     return (
@@ -124,6 +129,7 @@ export function UsuariosTable({
           <TableHead>Identificador / Login</TableHead>
           <TableHead>Persona Vinculada</TableHead>
           <TableHead>Rol del Sistema</TableHead>
+          {puedeOtorgarPrivilegio && <TableHead>Gestiona beneficiarios</TableHead>}
           <TableHead>Estado</TableHead>
           <TableHead>Fecha Creación</TableHead>
           <TableHead className="text-right">Acciones</TableHead>
@@ -161,6 +167,20 @@ export function UsuariosTable({
                   </TableCell>
 
                   <TableCell>{getRoleBadge(u.rol)}</TableCell>
+
+                  {puedeOtorgarPrivilegio && (
+                    <TableCell>
+                      {["asistente", "juez", "admin", "superadmin"].includes(
+                        String(u.rol).toLowerCase()
+                      ) ? (
+                        <span className="text-[11px] font-semibold text-olivo">
+                          Sí
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-olivo">—</span>
+                      )}
+                    </TableCell>
+                  )}
 
                   <TableCell>
                     <Badge variant={u.estado === "activo" ? "success" : "danger"}>

@@ -28,6 +28,7 @@ interface PersonaUsuarioModalProps {
   personaToEdit?: Persona | null;
   initialDni?: string;
   initialActo?: ActoProcesal | null;
+  soloBeneficiario?: boolean;
   onSuccess?: (msg: string) => void;
 }
 
@@ -37,6 +38,7 @@ export function PersonaUsuarioModal({
   personaToEdit,
   initialDni,
   initialActo,
+  soloBeneficiario = false,
   onSuccess,
 }: PersonaUsuarioModalProps) {
   const isEditing = Boolean(personaToEdit);
@@ -315,7 +317,7 @@ export function PersonaUsuarioModal({
             persona_id: targetPersonaId,
             identificador: identificador.trim(),
             password: password.trim(),
-            rol: rol as any,
+            rol: (soloBeneficiario ? "beneficiario" : rol) as any,
             estado: cuentaActiva ? "activo" : "inactivo",
           }).unwrap();
 
@@ -344,8 +346,18 @@ export function PersonaUsuarioModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={isEditing ? "Modificar Persona" : "Registrar persona y cuenta"}
-      description="Formulario unificado con búsqueda automática en expedientes de la Corte y creación de credenciales."
+      title={
+        isEditing
+          ? "Modificar Persona"
+          : soloBeneficiario
+            ? "Registrar beneficiario"
+            : "Registrar persona y cuenta"
+      }
+      description={
+        soloBeneficiario
+          ? "Alta del beneficiario y de su cuenta para ingresar a la aplicación."
+          : "Formulario unificado con búsqueda automática en expedientes de la Corte y creación de credenciales."
+      }
       maxWidth="lg"
       footer={
         <div className="flex items-center justify-between w-full">
@@ -645,6 +657,11 @@ export function PersonaUsuarioModal({
                 </div>
               </div>
 
+              {soloBeneficiario ? (
+                <p className="text-[11px] font-semibold text-ink-secondary">
+                  La cuenta queda con el rol de beneficiario.
+                </p>
+              ) : (
               <div className="space-y-1.5">
                 <label className="text-[11px] font-bold text-ink-secondary uppercase">
                   Rol Asignado *
@@ -661,6 +678,7 @@ export function PersonaUsuarioModal({
                   <option value="superadmin">Superadministrador</option>
                 </select>
               </div>
+              )}
 
               {/* Switch Cuenta activa */}
               <div className="flex items-center justify-between pt-2 border-t border-purple-200/60">

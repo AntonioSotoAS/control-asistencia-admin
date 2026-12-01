@@ -1,17 +1,48 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import { BeneficiarioFilter } from "../components/BeneficiarioFilter";
 import { BeneficiariosTable } from "../components/BeneficiariosTable";
 import { BeneficiarioDetalleModal } from "../components/BeneficiarioDetalleModal";
 import { ReporteHitoModal } from "@/features/hitos/components/ReporteHitoModal";
+import { HitosSesionesPanel } from "@/features/hitos/components/HitosSesionesPanel";
 import { useGetBeneficiariosQuery } from "../services/beneficiariosApi";
 import type { Beneficiario } from "../types/beneficiario.types";
+import { PersonaUsuarioModal } from "@/features/personas/components/PersonaUsuarioModal";
+import { AsistenciasPage } from "@/features/asistencias/pages/AsistenciasPage";
+import { JustificacionesPage } from "@/features/justificaciones/pages/JustificacionesPage";
+import { useGetJustificacionesQuery } from "@/features/justificaciones/services/justificacionesApi";
+import { Button } from "@/components/ui";
 import {
   Users,
   Clock,
   AlertTriangle,
   CheckCircle2,
+  UserPlus,
+  CalendarCheck2,
+  FileCheck2,
+  ChevronLeft,
+  ChevronRight,
+  CalendarDays,
+  GraduationCap,
 } from "lucide-react";
+import { notify } from "@/shared/notify";
+import { useAppSelector } from "@/app/hooks";
+import {
+  iniciarTutorialBeneficiarios,
+  marcarTutorialVisto,
+  tutorialYaVisto,
+} from "../tutorial/tutorialBeneficiarios";
+
+const POR_PAGINA = 15;
+
+type SeccionBeneficiarios = "padron" | "sesiones" | "asistencias" | "justificaciones";
+
+function seccionDesdeUrl(valor: string | null): SeccionBeneficiarios {
+  // "hitos" se mantiene por compatibilidad con enlaces anteriores.
+  if (valor === "hitos") return "sesiones";
+  if (valor === "sesiones" || valor === "asistencias" || valor === "justificaciones") return valor;
+  return "padron";
+}
 
 const fallbackBeneficiarios: Beneficiario[] = [
   {
@@ -135,53 +166,113 @@ export function BeneficiariosPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialQ = searchParams.get("q") || "";
   const initialId = searchParams.get("id");
+  const seccion = seccionDesdeUrl(searchParams.get("seccion"));
 
   const [searchTerm, setSearchTerm] = useState(initialQ);
   const [debouncedSearch, setDebouncedSearch] = useState(initialQ);
   const [seguimientoFilter, setSeguimientoFilter] = useState("TODOS");
   const [estadoFilter, setEstadoFilter] = useState("TODOS");
+  const [page, setPage] = useState(1);
 
-  const [selectedBeneficiario, setSelectedBeneficiario] =
-    useState<Beneficiario | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(
+    initialId ? Number(initialId) : null,
+  );
   const [selectedHitoIdForReporte, setSelectedHitoIdForReporte] =
     useState<number | null>(null);
+  const [registrarAbierto, setRegistrarAbierto] = useState(false);
 
   // Debounce search input
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchTerm);
-      if (searchTerm) {
-        setSearchParams({ q: searchTerm }, { replace: true });
-      } else {
-        setSearchParams({}, { replace: true });
-      }
+      setPage((actual) => (searchTerm === debouncedSearch ? actual : 1));
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        if (searchTerm) next.set("q", searchTerm);
+        else next.delete("q");
+        return next;
+      }, { replace: true });
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [searchTerm, setSearchParams]);
+  }, [searchTerm, debouncedSearch, setSearchParams]);
 
   const {
     data: apiData,
     isLoading,
     isFetching,
+    isError,
     refetch,
-  } = useGetBeneficiariosQuery({
-    q: debouncedSearch,
-    seguimiento: seguimientoFilter,
-    estado: estadoFilter,
+  } = useGetBeneficiariosQuery(
+    {
+      q: debouncedSearch,
+      seguimiento: seguimientoFilter,
+      estado: estadoFilter,
+      page,
+      limit: POR_PAGINA,
+    },
+    { skip: seccion !== "padron" },
+  );
+
+  const { data: bandeja = [] } = useGetJustificacionesQuery();
+  const pendientes = bandeja.filter((item) => {
+    const estado = (item.estado || "ENVIADA").toUpperCase();
+    return estado === "PENDIENTE" || estado === "ENVIADA";
+  }).length;
+
+  const cambiarSeccion = (siguiente: SeccionBeneficiarios) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (siguiente === "padron") next.delete("seccion");
+      else next.set("seccion", siguiente);
+      return next;
+    }, { replace: true });
+  };
+
+  // ---- Tutorial (driver.js) ----
+  // El tour lee la pestaña actual desde un ref para no quedar con un valor viejo.
+  const seccionRef = useRef(seccion);
+  const cambiarSeccionRef = useRef(cambiarSeccion);
+  useEffect(() => {
+    seccionRef.current = seccion;
+    cambiarSeccionRef.current = cambiarSeccion;
   });
+  const tourRef = useRef<ReturnType<typeof iniciarTutorialBeneficiarios> | null>(null);
+
+  const iniciarTutorial = () => {
+    tourRef.current?.destroy();
+    setSelectedId(null);
+    tourRef.current = iniciarTutorialBeneficiarios({
+      seccionActual: () => seccionRef.current,
+      cambiarSeccion: (s) => cambiarSeccionRef.current(s),
+      onFin: () => {
+        marcarTutorialVisto();
+        tourRef.current = null;
+      },
+    });
+  };
+
+  // Primera visita de un asistente: el tutorial se abre solo una vez.
+  const rol = useAppSelector((state) => state.auth.user?.rol);
+  const autoIniciado = useRef(false);
+  useEffect(() => {
+    if (autoIniciado.current || rol !== "asistente" || tutorialYaVisto()) return;
+    if (seccion !== "padron" || isLoading) return;
+    const timer = window.setTimeout(() => {
+      autoIniciado.current = true;
+      iniciarTutorial();
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [rol, seccion, isLoading]);
+
+  // Cerrar el tour si se sale de la pantalla.
+  useEffect(() => () => tourRef.current?.destroy(), []);
 
   // Fallback data when API has no entries or during disconnected development
   const beneficiariesList: Beneficiario[] = useMemo(() => {
-    if (apiData && apiData.length > 0) {
-      return apiData;
-    }
+    if (apiData) return apiData.items;
+    if (!isError) return [];
 
-    if (apiData && apiData.length === 0 && (debouncedSearch || seguimientoFilter !== "TODOS" || estadoFilter !== "TODOS")) {
-      return [];
-    }
-
-    // Filter fallback list locally for responsive fallback
     return fallbackBeneficiarios.filter((b) => {
       const matchQ =
         !debouncedSearch.trim() ||
@@ -197,119 +288,231 @@ export function BeneficiariosPage() {
 
       return matchQ && matchSeguimiento && matchEstado;
     });
-  }, [apiData, debouncedSearch, seguimientoFilter, estadoFilter]);
+  }, [apiData, isError, debouncedSearch, seguimientoFilter, estadoFilter]);
 
-  // If navigated with ?id=..., open modal automatically
+  const selectedBeneficiario = useMemo(
+    () => beneficiariesList.find((item) => item.id === selectedId) ?? null,
+    [beneficiariesList, selectedId],
+  );
+
   useEffect(() => {
-    if (initialId && beneficiariesList.length > 0) {
-      const target = beneficiariesList.find((b) => String(b.id) === initialId);
-      if (target) {
-        setSelectedBeneficiario(target);
-      }
-    }
+    if (!initialId || beneficiariesList.length === 0) return;
+    const target = beneficiariesList.find((item) => String(item.id) === initialId);
+    if (target) setSelectedId(target.id);
   }, [initialId, beneficiariesList]);
 
-  // Quick KPI calculation
+  const paginacion = apiData?.pagination;
+  const resumenGuardado = useRef(apiData?.resumen);
+  if (apiData?.resumen) resumenGuardado.current = apiData.resumen;
+  const resumenActual = apiData?.resumen ?? resumenGuardado.current;
   const stats = useMemo(() => {
+    if (resumenActual) {
+      return {
+        total: resumenActual.total,
+        enCurso: resumenActual.en_curso,
+        alertas: resumenActual.alertas,
+        cumplen: resumenActual.cumplen,
+      };
+    }
     const total = beneficiariesList.length;
-    const enCurso = beneficiariesList.filter(
-      (b) => b.seguimiento === "en_curso"
-    ).length;
+    const enCurso = beneficiariesList.filter((b) => b.seguimiento === "en_curso").length;
     const alertas = beneficiariesList.filter(
-      (b) => b.seguimiento === "alerta" || b.seguimiento === "incumplimiento"
+      (b) => b.seguimiento === "alerta" || b.seguimiento === "incumplimiento",
     ).length;
     const cumplen = beneficiariesList.filter(
-      (b) => b.seguimiento === "cumple" || b.seguimiento === "culminado"
+      (b) => b.seguimiento === "cumple" || b.seguimiento === "culminado",
     ).length;
-
     return { total, enCurso, alertas, cumplen };
-  }, [beneficiariesList]);
+  }, [resumenActual, beneficiariesList]);
 
   return (
     <div className="space-y-6">
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-black text-carbon tracking-tight">
+            Beneficiarios
+          </h2>
+          <p className="text-xs text-olivo mt-0.5">
+            Padrón, sesiones, asistencias y justificaciones del mismo expediente.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
+            variant="outline"
+            onClick={iniciarTutorial}
+            leftIcon={<GraduationCap className="w-4 h-4" />}
+            className="font-bold"
+            data-tour="tutorial"
+          >
+            Ver tutorial
+          </Button>
+          {seccion === "padron" && (
+            <Button
+              variant="primary"
+              onClick={() => setRegistrarAbierto(true)}
+              leftIcon={<UserPlus className="w-4 h-4 text-white" />}
+              className="bg-[#562599] hover:bg-[#471e7f] text-white font-bold"
+              data-tour="agregar-beneficiario"
+            >
+              Agregar beneficiario
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1 border-b border-linea overflow-x-auto" data-tour="pestanas">
+        {(
+          [
+            { id: "padron", label: "Padrón", icon: Users },
+            { id: "sesiones", label: "Sesiones", icon: CalendarDays },
+            { id: "asistencias", label: "Asistencias", icon: CalendarCheck2 },
+            { id: "justificaciones", label: "Justificaciones", icon: FileCheck2 },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const activa = seccion === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              data-tour={`tab-${tab.id}`}
+              onClick={() => cambiarSeccion(tab.id)}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold border-b-2 -mb-px transition ${
+                activa
+                  ? "border-guinda text-guinda"
+                  : "border-transparent text-olivo hover:text-carbon"
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {tab.label}
+              {tab.id === "justificaciones" && pendientes > 0 && (
+                <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-amber-700 text-white">
+                  {pendientes}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {seccion === "sesiones" && (
+        <HitosSesionesPanel
+          onAviso={(mensaje) => {
+            notify.success(mensaje);
+          }}
+        />
+      )}
+      {seccion === "asistencias" && <AsistenciasPage embebida />}
+      {seccion === "justificaciones" && <JustificacionesPage embebida />}
+
+      {seccion === "padron" && (
+      <>
       {/* KPI Overview Pills */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-white p-4 rounded-tile border border-linea/80 shadow-xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-guinda/10 text-guinda flex items-center justify-center font-bold">
-            <Users className="w-5 h-5" />
-          </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2" data-tour="indicadores">
+        <div className="bg-white px-3 py-2.5 rounded-tile border border-linea/80 flex items-center gap-2.5">
+          <Users className="w-4 h-4 text-guinda shrink-0" />
           <div>
-            <span className="text-[11px] font-bold text-olivo uppercase block leading-tight">
-              Padrón General
-            </span>
-            <span className="text-xl font-black text-carbon tracking-tight">
-              {stats.total}
-            </span>
+            <span className="text-[10px] font-bold text-olivo uppercase block leading-tight">Padrón</span>
+            <span className="text-base font-black text-carbon leading-tight">{stats.total}</span>
           </div>
         </div>
-
-        <div className="bg-white p-4 rounded-tile border border-linea/80 shadow-xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-sky-50 text-sky-700 flex items-center justify-center font-bold">
-            <Clock className="w-5 h-5" />
-          </div>
+        <div className="bg-white px-3 py-2.5 rounded-tile border border-linea/80 flex items-center gap-2.5">
+          <Clock className="w-4 h-4 text-sky-700 shrink-0" />
           <div>
-            <span className="text-[11px] font-bold text-olivo uppercase block leading-tight">
-              En Curso
-            </span>
-            <span className="text-xl font-black text-sky-950 tracking-tight">
-              {stats.enCurso}
-            </span>
+            <span className="text-[10px] font-bold text-olivo uppercase block leading-tight">En curso</span>
+            <span className="text-base font-black text-carbon leading-tight">{stats.enCurso}</span>
           </div>
         </div>
-
-        <div className="bg-white p-4 rounded-tile border border-linea/80 shadow-xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center font-bold">
-            <AlertTriangle className="w-5 h-5" />
-          </div>
+        <div className="bg-white px-3 py-2.5 rounded-tile border border-linea/80 flex items-center gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
           <div>
-            <span className="text-[11px] font-bold text-olivo uppercase block leading-tight">
-              En Alerta / Falta
-            </span>
-            <span className="text-xl font-black text-amber-950 tracking-tight">
-              {stats.alertas}
-            </span>
+            <span className="text-[10px] font-bold text-olivo uppercase block leading-tight">Alerta</span>
+            <span className="text-base font-black text-carbon leading-tight">{stats.alertas}</span>
           </div>
         </div>
-
-        <div className="bg-white p-4 rounded-tile border border-linea/80 shadow-xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold">
-            <CheckCircle2 className="w-5 h-5" />
-          </div>
+        <div className="bg-white px-3 py-2.5 rounded-tile border border-linea/80 flex items-center gap-2.5">
+          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
           <div>
-            <span className="text-[11px] font-bold text-olivo uppercase block leading-tight">
-              Cumplen / Culminan
-            </span>
-            <span className="text-xl font-black text-emerald-950 tracking-tight">
-              {stats.cumplen}
-            </span>
+            <span className="text-[10px] font-bold text-olivo uppercase block leading-tight">Cumplen</span>
+            <span className="text-base font-black text-carbon leading-tight">{stats.cumplen}</span>
           </div>
         </div>
       </div>
 
       {/* Filter and Search Bar */}
+      <div data-tour="filtros">
       <BeneficiarioFilter
         searchTerm={searchTerm}
         onSearchChange={setSearchTerm}
         seguimientoFilter={seguimientoFilter}
-        onSeguimientoFilterChange={setSeguimientoFilter}
+        onSeguimientoFilterChange={(valor) => {
+          setSeguimientoFilter(valor);
+          setPage(1);
+        }}
         estadoFilter={estadoFilter}
-        onEstadoFilterChange={setEstadoFilter}
+        onEstadoFilterChange={(valor) => {
+          setEstadoFilter(valor);
+          setPage(1);
+        }}
         onRefresh={refetch}
         isLoading={isLoading || isFetching}
-        totalCount={beneficiariesList.length}
+        totalCount={paginacion?.total ?? beneficiariesList.length}
       />
+      </div>
 
-      {/* Beneficiarios Data Table */}
-      <BeneficiariosTable
-        beneficiarios={beneficiariesList}
-        isLoading={isLoading}
-        onViewDetails={(b) => setSelectedBeneficiario(b)}
-      />
+      <div data-tour="tabla-padron">
+        <BeneficiariosTable
+          beneficiarios={beneficiariesList}
+          isLoading={isLoading}
+          onViewDetails={(b) => setSelectedId(b.id)}
+        />
+      </div>
+      {paginacion && paginacion.total > 0 && (
+        <div className="bg-white rounded-tile border border-linea/80 shadow-xs p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-olivo">
+            <div>
+              Mostrando{" "}
+              <strong className="text-carbon">{paginacion.from ?? 0}</strong>
+              –
+              <strong className="text-carbon">{paginacion.to ?? 0}</strong>
+              {" de "}
+              <strong className="text-carbon">{paginacion.total}</strong>
+              {" · página "}
+              <strong className="text-carbon">{paginacion.current_page}</strong>
+              {" de "}
+              <strong className="text-carbon">{paginacion.last_page}</strong>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPage((actual) => Math.max(1, actual - 1))}
+                disabled={paginacion.current_page <= 1 || isFetching}
+                className="h-8 px-2 text-xs"
+              >
+                <ChevronLeft className="w-4 h-4 mr-1" />
+                Anterior
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPage((actual) => actual + 1)}
+                disabled={!paginacion.has_more_pages || isFetching}
+                className="h-8 px-2 text-xs"
+              >
+                Siguiente
+                <ChevronRight className="w-4 h-4 ml-1" />
+              </Button>
+            </div>
+        </div>
+      )}
+      </>
+      )}
 
       {/* Detalle Integral Modal */}
       <BeneficiarioDetalleModal
-        isOpen={Boolean(selectedBeneficiario)}
-        onClose={() => setSelectedBeneficiario(null)}
+        isOpen={seccion === "padron" && Boolean(selectedBeneficiario)}
+        onClose={() => setSelectedId(null)}
         beneficiario={selectedBeneficiario}
         onGenerarReporte={(hitoId) => setSelectedHitoIdForReporte(hitoId)}
       />
@@ -319,6 +522,15 @@ export function BeneficiariosPage() {
         isOpen={Boolean(selectedHitoIdForReporte)}
         onClose={() => setSelectedHitoIdForReporte(null)}
         hitoId={selectedHitoIdForReporte}
+      />
+
+      <PersonaUsuarioModal
+        isOpen={registrarAbierto}
+        soloBeneficiario
+        onClose={() => setRegistrarAbierto(false)}
+        onSuccess={(mensaje) => {
+          notify.success(mensaje);
+        }}
       />
     </div>
   );

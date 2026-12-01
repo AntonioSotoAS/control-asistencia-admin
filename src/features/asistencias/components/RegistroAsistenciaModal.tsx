@@ -10,15 +10,14 @@ import {
   X,
   CheckCircle2,
   User,
-  Layers,
-  FileCheck,
+  Search,
 } from "lucide-react";
+import { useGetBeneficiariosQuery } from "@/features/beneficiarios/services/beneficiariosApi";
+import { useDebounce } from "@/shared/hooks/useDebounce";
 import type {
   RegistrarSesionPayload,
   SesionAsistencia,
   ApiErrorResponse,
-  EstadoAsistencia,
-  MetodoAsistencia,
 } from "../types/asistencia.types";
 
 interface RegistroAsistenciaModalProps {
@@ -40,111 +39,90 @@ export function RegistroAsistenciaModal({
   onRegistrar,
   isLoading,
 }: RegistroAsistenciaModalProps) {
-  const today = new Date().toISOString().split("T")[0];
-  const currentTime = new Date().toTimeString().slice(0, 5);
-
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [personaId, setPersonaId] = useState<number | "">("");
+  const [personaNombre, setPersonaNombre] = useState("");
+  const [personaDni, setPersonaDni] = useState("");
+  const [hitoNombre, setHitoNombre] = useState("");
+  const [busquedaPersona, setBusquedaPersona] = useState("");
+  const busqueda = useDebounce(busquedaPersona, 300);
   const [hitoId, setHitoId] = useState<number | "">("");
   const [numero, setNumero] = useState<number | "">("");
-  const [fecha, setFecha] = useState(today);
-  const [hora, setHora] = useState(currentTime);
+  const [fecha, setFecha] = useState("");
+  const [hora, setHora] = useState("");
   const [tipo, setTipo] = useState<"presencial" | "virtual">("presencial");
   const [asistio, setAsistio] = useState(true);
-  const [estado, setEstado] = useState<EstadoAsistencia>("PRESENTE");
-  const [metodo, setMetodo] = useState<MetodoAsistencia>("MANUAL");
   const [observacion, setObservacion] = useState("");
   const [archivoPrueba, setArchivoPrueba] = useState<File | null>(null);
-  const [isDragging, setIsDragging] = useState(false);
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
 
   useEffect(() => {
-    if (isOpen) {
-      setErrorMessage(null);
-      setFieldErrors({});
+    if (!isOpen) return;
 
-      if (initialData) {
-        setPersonaId(initialData.persona_id ?? "");
-        setHitoId(initialData.hito_id ?? "");
-        setNumero(initialData.numero ?? "");
-        const f = initialData.fecha?.includes("T")
-          ? initialData.fecha.split("T")[0]
-          : initialData.fecha || today;
-        setFecha(f);
-        setHora(initialData.hora && initialData.hora !== "—" ? initialData.hora : currentTime);
-        setTipo((initialData.tipo as "presencial" | "virtual") || "presencial");
-        setAsistio(initialData.asistio ?? true);
-        setEstado(initialData.estado || "PRESENTE");
-        setMetodo(initialData.metodo || "MANUAL");
-        setObservacion(initialData.notas || initialData.observacion || "");
-      } else {
-        setPersonaId("");
-        setHitoId("");
-        setNumero("");
-        setFecha(today);
-        setHora(currentTime);
-        setTipo("presencial");
-        setAsistio(true);
-        setEstado("PRESENTE");
-        setMetodo("MANUAL");
-        setObservacion("");
-      }
-      setArchivoPrueba(null);
-    }
-  }, [isOpen, initialData, today, currentTime]);
+    const hoy = new Date().toISOString().split("T")[0];
+    const ahora = new Date().toTimeString().slice(0, 5);
 
-  const resetForm = () => {
-    setPersonaId("");
-    setHitoId("");
-    setNumero("");
-    setFecha(today);
-    setHora(currentTime);
-    setTipo("presencial");
-    setAsistio(true);
-    setEstado("PRESENTE");
-    setMetodo("MANUAL");
-    setObservacion("");
-    setArchivoPrueba(null);
     setErrorMessage(null);
     setFieldErrors({});
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > 5 * 1024 * 1024) {
-      setErrorMessage("El archivo supera el tamaño máximo permitido de 5 MB.");
-      return;
-    }
-
-    setArchivoPrueba(file);
-    setErrorMessage(null);
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    if (!file) return;
-
-    if (file.size > 5 * 1024 * 1024) {
-      setErrorMessage("El archivo supera el tamaño máximo permitido de 5 MB.");
-      return;
-    }
-
-    setArchivoPrueba(file);
-    setErrorMessage(null);
-  };
-
-  const handleRemoveFile = () => {
     setArchivoPrueba(null);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
+
+    if (initialData) {
+      setPersonaId(initialData.persona_id ?? "");
+      setPersonaNombre(
+        initialData.personaNombre || initialData.beneficiarioNombre || "",
+      );
+      setPersonaDni(initialData.personaDni || initialData.beneficiarioDni || "");
+      setHitoNombre(initialData.hitoNombre || "");
+      setBusquedaPersona("");
+      setHitoId(initialData.hito_id ?? "");
+      setNumero(initialData.numero ?? "");
+      const f = initialData.fecha?.includes("T")
+        ? initialData.fecha.split("T")[0]
+        : initialData.fecha || hoy;
+      setFecha(f);
+      setHora(initialData.hora && initialData.hora !== "—" ? initialData.hora : ahora);
+      setTipo((initialData.tipo as "presencial" | "virtual") || "presencial");
+      setAsistio(initialData.asistio ?? true);
+      setObservacion(initialData.notas || initialData.observacion || "");
+      return;
     }
+
+    setPersonaId("");
+    setPersonaNombre("");
+    setPersonaDni("");
+    setHitoNombre("");
+    setBusquedaPersona("");
+    setHitoId("");
+    setNumero("");
+    setFecha(hoy);
+    setHora(ahora);
+    setTipo("presencial");
+    setAsistio(true);
+    setObservacion("");
+  }, [isOpen, initialData]);
+
+  const elegirArchivo = (file?: File) => {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMessage("El archivo supera los 5 MB.");
+      return;
+    }
+    setArchivoPrueba(file);
+    setErrorMessage(null);
+  };
+
+  const quitarArchivo = () => {
+    setArchivoPrueba(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const cerrar = () => {
+    setErrorMessage(null);
+    setFieldErrors({});
+    onClose();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -152,8 +130,13 @@ export function RegistroAsistenciaModal({
     setErrorMessage(null);
     setFieldErrors({});
 
+    if (personaId === "") {
+      setErrorMessage("Elige al beneficiario de quien marcas la asistencia.");
+      return;
+    }
+
     if (!fecha) {
-      setErrorMessage("La fecha de asistencia es requerida.");
+      setErrorMessage("Indica la fecha de la sesión.");
       return;
     }
 
@@ -163,54 +146,48 @@ export function RegistroAsistenciaModal({
         hora: hora || undefined,
         tipo,
         asistio,
-        persona_id: personaId !== "" ? Number(personaId) : undefined,
+        persona_id: Number(personaId),
         hito_id: hitoId !== "" ? Number(hitoId) : undefined,
         numero: numero !== "" ? Number(numero) : undefined,
-        estado: asistio ? estado : "FALTA",
-        metodo,
+        estado: asistio ? "PRESENTE" : "FALTA",
+        metodo: "PANEL_WEB",
         notas: observacion.trim() || undefined,
         observacion: observacion.trim() || undefined,
         comprobante: archivoPrueba,
       };
 
       await onRegistrar(payload);
-      resetForm();
-      onClose();
+      cerrar();
     } catch (err: unknown) {
       const error = err as { data?: ApiErrorResponse; error?: string };
       const apiErrors = error.data?.errors || {};
       setFieldErrors(apiErrors);
-      const msg =
+      setErrorMessage(
         error.data?.message ||
-        error.data?.mensaje ||
-        error.error ||
-        "Error al registrar la asistencia en el servidor.";
-      setErrorMessage(msg);
+          error.data?.mensaje ||
+          error.error ||
+          "No se pudo guardar la asistencia.",
+      );
     }
   };
+
+  const puedeBuscar = busqueda.trim().length >= 2 && personaId === "";
+  const { data: listadoPersonas, isFetching: buscandoPersona } = useGetBeneficiariosQuery(
+    { q: busqueda.trim(), limit: 8 },
+    { skip: !isOpen || !puedeBuscar },
+  );
+  const personas = listadoPersonas?.items ?? [];
 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={() => {
-        resetForm();
-        onClose();
-      }}
-      title="Registrar Marcación y Subir Pruebas"
-      description="Registra la asistencia de la sesión y adjunta el comprobante o prueba correspondiente (POST /api/sesiones)."
+      onClose={cerrar}
+      title={personaNombre ? `Asistencia de ${personaNombre}` : "Marcar asistencia"}
+      description="El personal registra la asistencia de un beneficiario."
       maxWidth="md"
       footer={
         <>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              resetForm();
-              onClose();
-            }}
-            disabled={isLoading}
-            type="button"
-          >
+          <Button variant="outline" size="sm" onClick={cerrar} disabled={isLoading} type="button">
             Cancelar
           </Button>
           <Button
@@ -221,22 +198,22 @@ export function RegistroAsistenciaModal({
             type="submit"
             className="bg-[#562599] hover:bg-[#471e7f] text-white font-bold"
           >
-            Guardar y Subir Prueba
+            Guardar asistencia
           </Button>
         </>
       }
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-5">
         {errorMessage && (
-          <div className="p-3.5 rounded-field bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5 animate-in fade-in">
-            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
-            <div className="space-y-1">
+          <div className="p-3 rounded-field bg-rose-700 border border-rose-900 text-white text-xs flex items-start gap-2 shadow-sm">
+            <AlertCircle className="w-4 h-4 shrink-0 text-white mt-0.5" />
+            <div>
               <p className="font-bold">{errorMessage}</p>
               {Object.keys(fieldErrors).length > 0 && (
-                <ul className="list-disc list-inside space-y-0.5 text-[11px] text-rose-700">
+                <ul className="list-disc list-inside mt-1 text-[11px] text-rose-100">
                   {Object.entries(fieldErrors).map(([field, msgs]) => (
                     <li key={field}>
-                      <strong>{field}:</strong> {msgs.join(", ")}
+                      {field}: {msgs.join(", ")}
                     </li>
                   ))}
                 </ul>
@@ -245,111 +222,117 @@ export function RegistroAsistenciaModal({
           </div>
         )}
 
-        {/* Ficha contextual si hay datos preseleccionados */}
-        {initialData && (
-          <div className="p-3 rounded-field bg-suave/80 border border-linea text-xs space-y-1">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 font-bold text-carbon">
-                <User className="w-4 h-4 text-guinda shrink-0" />
-                <span>
-                  {initialData.personaNombre ||
-                    initialData.beneficiarioNombre ||
-                    `Persona #${initialData.persona_id || ""}`}
-                </span>
-                {(initialData.personaDni || initialData.beneficiarioDni) && (
-                  <span className="font-mono text-[10px] text-olivo bg-white px-1.5 py-0.5 rounded border border-linea/60">
-                    DNI: {initialData.personaDni || initialData.beneficiarioDni}
-                  </span>
-                )}
+        <div className="p-3 rounded-field bg-suave/80 border border-linea text-sm space-y-2">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-olivo">Beneficiario</p>
+          {personaId !== "" ? (
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 font-bold text-carbon">
+                  <User className="w-4 h-4 text-guinda shrink-0" />
+                  <span className="truncate">{personaNombre || `Persona #${personaId}`}</span>
+                </div>
+                <p className="text-xs text-olivo mt-1">
+                  {[personaDni ? `DNI ${personaDni}` : "", hitoNombre, numero !== "" ? `Sesión ${numero}` : ""]
+                    .filter(Boolean)
+                    .join(" · ") || "Asistencia de este beneficiario"}
+                </p>
               </div>
-              {initialData.numero && (
-                <span className="font-mono font-bold text-guinda bg-guinda/10 px-2 py-0.5 rounded text-[11px]">
-                  Sesión #{initialData.numero}
-                </span>
+              {!initialData?.persona_id && (
+                <button
+                  type="button"
+                  className="text-xs font-bold text-guinda shrink-0"
+                  onClick={() => {
+                    setPersonaId("");
+                    setPersonaNombre("");
+                    setPersonaDni("");
+                    setHitoId("");
+                    setHitoNombre("");
+                  }}
+                >
+                  Cambiar
+                </button>
               )}
             </div>
-
-            <div className="flex items-center gap-1.5 text-olivo text-[11px]">
-              <Layers className="w-3.5 h-3.5 text-olivo shrink-0" />
-              <span>
-                {initialData.hitoNombre ||
-                  (initialData.hito_id ? `Hito #${initialData.hito_id}` : "Hito Activo")}
-              </span>
+          ) : (
+            <div className="space-y-2">
+              <div className="relative">
+                <Search className="w-4 h-4 text-olivo/70 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={busquedaPersona}
+                  onChange={(e) => setBusquedaPersona(e.target.value)}
+                  placeholder="Nombre o DNI del beneficiario"
+                  className="w-full text-sm bg-white border border-linea rounded-field pl-9 pr-3 py-2 text-carbon placeholder:text-carbon/40 focus:outline-none focus:border-guinda"
+                  autoFocus
+                />
+              </div>
+              {busqueda.trim().length < 2 ? (
+                <p className="text-xs text-olivo">Escribe al menos 2 caracteres para buscar a la persona.</p>
+              ) : buscandoPersona ? (
+                <p className="text-xs text-olivo">Buscando...</p>
+              ) : personas.length === 0 ? (
+                <p className="text-xs text-olivo">No hay beneficiarios con ese dato.</p>
+              ) : (
+                <ul className="border border-linea rounded-field bg-white divide-y divide-linea max-h-40 overflow-auto">
+                  {personas.map((persona) => (
+                    <li key={persona.id}>
+                      <button
+                        type="button"
+                        className="w-full text-left px-3 py-2 hover:bg-suave"
+                        onClick={() => {
+                          setPersonaId(persona.id);
+                          setPersonaNombre(persona.nombre);
+                          setPersonaDni(persona.dni);
+                          setHitoId(persona.hito?.id ?? "");
+                          setHitoNombre(persona.hito?.titulo || "");
+                          setBusquedaPersona("");
+                          setErrorMessage(null);
+                        }}
+                      >
+                        <span className="block text-sm font-bold text-carbon">{persona.nombre}</span>
+                        <span className="block text-[11px] text-olivo">DNI {persona.dni}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
-          </div>
-        )}
-
-        {/* Asistencia y Modalidad */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* Condición de Asistencia */}
-          <div className="space-y-1.5 text-left">
-            <label className="block text-xs font-bold text-carbon uppercase tracking-wider">
-              ¿Asistió a la Sesión? *
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setAsistio(true)}
-                className={`flex items-center justify-center gap-1.5 p-2.5 rounded-field border text-xs font-bold transition-all cursor-pointer ${
-                  asistio
-                    ? "bg-emerald-50 border-emerald-500 text-emerald-800 shadow-xs"
-                    : "bg-white border-linea text-olivo hover:bg-suave"
-                }`}
-              >
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>Sí, asistió</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setAsistio(false)}
-                className={`flex items-center justify-center gap-1.5 p-2.5 rounded-field border text-xs font-bold transition-all cursor-pointer ${
-                  !asistio
-                    ? "bg-rose-50 border-rose-500 text-rose-800 shadow-xs"
-                    : "bg-white border-linea text-olivo hover:bg-suave"
-                }`}
-              >
-                <X className="w-4 h-4 text-rose-600" />
-                <span>Inasistencia</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Modalidad: Presencial vs Virtual */}
-          <div className="space-y-1.5 text-left">
-            <label className="block text-xs font-bold text-carbon uppercase tracking-wider">
-              Modalidad de Sesión *
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setTipo("presencial")}
-                className={`p-2.5 rounded-field border text-xs font-bold transition-all cursor-pointer text-center ${
-                  tipo === "presencial"
-                    ? "bg-[#562599] border-[#562599] text-white shadow-xs"
-                    : "bg-white border-linea text-olivo hover:bg-suave"
-                }`}
-              >
-                Presencial
-              </button>
-              <button
-                type="button"
-                onClick={() => setTipo("virtual")}
-                className={`p-2.5 rounded-field border text-xs font-bold transition-all cursor-pointer text-center ${
-                  tipo === "virtual"
-                    ? "bg-[#562599] border-[#562599] text-white shadow-xs"
-                    : "bg-white border-linea text-olivo hover:bg-suave"
-                }`}
-              >
-                Virtual
-              </button>
-            </div>
-          </div>
+          )}
         </div>
 
-        {/* Fecha y Hora */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-bold text-carbon">¿Asistió?</legend>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setAsistio(true)}
+              className={`p-3 rounded-field border text-sm font-bold flex items-center justify-center gap-2 ${
+                asistio
+                  ? "bg-emerald-50 border-emerald-500 text-emerald-800"
+                  : "bg-white border-linea text-olivo"
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              Sí
+            </button>
+            <button
+              type="button"
+              onClick={() => setAsistio(false)}
+              className={`p-3 rounded-field border text-sm font-bold flex items-center justify-center gap-2 ${
+                !asistio
+                  ? "bg-rose-50 border-rose-500 text-rose-800"
+                  : "bg-white border-linea text-olivo"
+              }`}
+            >
+              <X className="w-4 h-4" />
+              No
+            </button>
+          </div>
+        </fieldset>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Input
-            label="Fecha de la Sesión *"
+            label="Fecha"
             type="date"
             value={fecha}
             onChange={(e) => setFecha(e.target.value)}
@@ -357,9 +340,8 @@ export function RegistroAsistenciaModal({
             error={fieldErrors.fecha?.[0]}
             leftIcon={<Calendar className="w-4 h-4 text-olivo" />}
           />
-
           <Input
-            label="Hora de la Sesión"
+            label="Hora (opcional)"
             type="time"
             value={hora}
             onChange={(e) => setHora(e.target.value)}
@@ -368,140 +350,79 @@ export function RegistroAsistenciaModal({
           />
         </div>
 
-        {/* Subida de Pruebas / Comprobante */}
-        <div className="space-y-2 text-left">
-          <label className="block text-xs font-bold text-carbon uppercase tracking-wider flex items-center justify-between">
-            <span className="flex items-center gap-1.5">
-              <FileCheck className="w-4 h-4 text-guinda" />
-              Subir Comprobante / Prueba (JPG, PNG, PDF hasta 5MB)
-            </span>
-            <span className="text-[11px] font-normal text-olivo">Opcional</span>
-          </label>
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-bold text-carbon">Tipo de sesión</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {(["presencial", "virtual"] as const).map((opcion) => (
+              <button
+                key={opcion}
+                type="button"
+                onClick={() => setTipo(opcion)}
+                className={`p-2.5 rounded-field border text-sm font-bold capitalize ${
+                  tipo === opcion
+                    ? "border-guinda bg-guinda/5 text-guinda"
+                    : "bg-white border-linea text-olivo"
+                }`}
+              >
+                {opcion === "presencial" ? "Presencial" : "Virtual"}
+              </button>
+            ))}
+          </div>
+        </fieldset>
 
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-bold text-carbon">Comprobante</span>
+            <span className="text-[11px] text-olivo">Opcional · PDF, JPG o PNG · 5 MB</span>
+          </div>
           <input
             ref={fileInputRef}
             type="file"
             accept=".pdf,.jpg,.jpeg,.png"
-            onChange={handleFileChange}
+            onChange={(e) => elegirArchivo(e.target.files?.[0])}
             className="hidden"
           />
-
           {!archivoPrueba ? (
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragging(true);
-              }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={handleDrop}
+            <button
+              type="button"
               onClick={() => fileInputRef.current?.click()}
-              className={`p-4 rounded-field border-2 border-dashed text-center transition cursor-pointer flex flex-col items-center justify-center gap-2 ${
-                isDragging
-                  ? "border-guinda bg-guinda/5"
-                  : "border-linea bg-suave/40 hover:bg-suave hover:border-linea/80"
-              }`}
+              className="w-full p-3 rounded-field border border-dashed border-linea bg-suave/40 hover:bg-suave text-sm font-bold text-carbon flex items-center justify-center gap-2"
             >
-              <div className="w-10 h-10 rounded-full bg-white border border-linea/60 flex items-center justify-center shadow-2xs text-guinda">
-                <Upload className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-xs font-bold text-carbon">
-                  Haz clic para seleccionar o arrastra la prueba aquí
-                </p>
-                <p className="text-[11px] text-olivo">
-                  Formatos soportados: PDF, JPG, PNG (máx. 5 MB)
-                </p>
-              </div>
-            </div>
+              <Upload className="w-4 h-4 text-guinda" />
+              Adjuntar archivo
+            </button>
           ) : (
-            <div className="p-3 rounded-field bg-emerald-50/70 border border-emerald-300 flex items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2.5 truncate">
-                <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                  {archivoPrueba.name.endsWith(".pdf") ? (
-                    <FileText className="w-4 h-4" />
-                  ) : (
-                    <ImageIcon className="w-4 h-4" />
-                  )}
-                </div>
-                <div className="truncate">
-                  <p className="font-bold text-carbon truncate">{archivoPrueba.name}</p>
-                  <p className="text-[10px] text-olivo">
-                    {(archivoPrueba.size / 1024).toFixed(1)} KB • Listo para subir
-                  </p>
-                </div>
+            <div className="p-3 rounded-field bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3 text-sm">
+              <div className="flex items-center gap-2 min-w-0">
+                {archivoPrueba.name.toLowerCase().endsWith(".pdf") ? (
+                  <FileText className="w-4 h-4 text-emerald-700 shrink-0" />
+                ) : (
+                  <ImageIcon className="w-4 h-4 text-emerald-700 shrink-0" />
+                )}
+                <span className="font-bold text-carbon truncate">{archivoPrueba.name}</span>
               </div>
-
-              <button
-                type="button"
-                onClick={handleRemoveFile}
-                className="w-7 h-7 rounded-full bg-white border border-linea hover:bg-rose-50 hover:text-rose-600 flex items-center justify-center text-olivo transition cursor-pointer shrink-0"
-                title="Quitar archivo"
-              >
-                <X className="w-3.5 h-3.5" />
+              <button type="button" onClick={quitarArchivo} className="text-olivo hover:text-rose-600" title="Quitar archivo">
+                <X className="w-4 h-4" />
               </button>
             </div>
           )}
-
-          {/* Si ya existía un comprobante en el servidor */}
           {initialData?.comprobante && !archivoPrueba && (
-            <div className="text-[11px] text-olivo flex items-center gap-1.5 pt-1">
-              <span>Archivo actual:</span>
+            <p className="text-xs text-olivo">
+              Archivo actual:{" "}
               {initialData.comprobante_url ? (
-                <a
-                  href={initialData.comprobante_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-bold text-guinda hover:underline inline-flex items-center gap-1"
-                >
-                  📎 {initialData.comprobante} ↗
+                <a href={initialData.comprobante_url} target="_blank" rel="noreferrer" className="font-bold text-guinda hover:underline">
+                  {initialData.comprobante}
                 </a>
               ) : (
-                <span className="font-mono text-carbon font-semibold">
-                  📎 {initialData.comprobante}
-                </span>
+                <span className="font-semibold text-carbon">{initialData.comprobante}</span>
               )}
-            </div>
+            </p>
           )}
         </div>
 
-        {/* Método y Observación */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5 text-left">
-            <label className="block text-xs font-bold text-carbon uppercase tracking-wider">
-              Método de Registro
-            </label>
-            <select
-              value={metodo}
-              onChange={(e) => setMetodo(e.target.value)}
-              className="w-full rounded-field border border-linea bg-white px-3 py-2 text-xs text-carbon font-semibold focus:border-guinda focus:outline-none cursor-pointer"
-            >
-              <option value="MANUAL">Manual / Panel Web</option>
-              <option value="QR">Código QR</option>
-              <option value="BIOMETRICO">Biométrico</option>
-              <option value="DNI_MANUAL">DNI en Ventanilla</option>
-            </select>
-          </div>
-
-          <div className="space-y-1.5 text-left">
-            <label className="block text-xs font-bold text-carbon uppercase tracking-wider">
-              Estado Administrativo
-            </label>
-            <select
-              value={estado}
-              onChange={(e) => setEstado(e.target.value)}
-              className="w-full rounded-field border border-linea bg-white px-3 py-2 text-xs text-carbon font-semibold focus:border-guinda focus:outline-none cursor-pointer"
-            >
-              <option value="PRESENTE">Presente (Asistencia en orden)</option>
-              <option value="TARDANZA">Tardanza</option>
-              <option value="JUSTIFICADO">Justificado (Permiso judicial)</option>
-              <option value="FALTA">Falta (Inasistencia)</option>
-            </select>
-          </div>
-        </div>
-
         <Input
-          label="Observaciones o Notas de la Sesión"
-          placeholder="Ej. Asistió con constancia del centro de salud / sesión psicológica..."
+          label="Nota (opcional)"
+          placeholder="Ejemplo: trajo la constancia del centro de salud"
           value={observacion}
           onChange={(e) => setObservacion(e.target.value)}
           error={fieldErrors.notas?.[0] || fieldErrors.observacion?.[0]}
@@ -510,4 +431,5 @@ export function RegistroAsistenciaModal({
     </Modal>
   );
 }
+
 export default RegistroAsistenciaModal;

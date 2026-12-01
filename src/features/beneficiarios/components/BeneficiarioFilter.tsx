@@ -124,8 +124,8 @@ export function BeneficiarioFilter({
       {typeof totalCount === "number" && (
         <div className="text-[11px] text-olivo font-medium flex items-center justify-between border-t border-linea/60 pt-2">
           <span>
-            Mostrando <strong className="text-carbon font-bold">{totalCount}</strong>{" "}
-            beneficiario(s) registrado(s)
+            <strong className="text-carbon font-bold">{totalCount}</strong>{" "}
+            beneficiario(s) en el padrón
           </span>
           {hasActiveFilters && (
             <span className="text-guinda font-semibold">Filtros aplicados</span>

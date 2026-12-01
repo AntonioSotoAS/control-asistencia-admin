@@ -4,7 +4,7 @@ import { FaqModal } from "../components/FaqModal";
 import { EliminarFaqModal } from "../components/EliminarFaqModal";
 import { ChatbotPreviewModal } from "../components/ChatbotPreviewModal";
 import { Button } from "@/components/ui";
-import { Plus, Search, RefreshCw, CheckCircle2, HelpCircle, Smartphone } from "lucide-react";
+import { Plus, Search, RefreshCw, HelpCircle, Smartphone } from "lucide-react";
 import { useDebounce } from "@/shared/hooks/useDebounce";
 import {
   useGetFaqsQuery,
@@ -13,6 +13,7 @@ import {
   useEliminarFaqMutation,
 } from "../services/faqsApi";
 import type { Faq, CrearFaqPayload, ActualizarFaqPayload } from "../types/faq.types";
+import { notify } from "@/shared/notify";
 
 export function FaqsPage() {
   const [searchTerm, setSearchTerm] = useState("");
@@ -22,7 +23,6 @@ export function FaqsPage() {
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [editingFaq, setEditingFaq] = useState<Faq | null>(null);
   const [deletingFaq, setDeletingFaq] = useState<Faq | null>(null);
-  const [notification, setNotification] = useState<string | null>(null);
 
   // Consulta a la API: GET /api/faqs
   const {
@@ -39,10 +39,7 @@ export function FaqsPage() {
   const [eliminarFaq, { isLoading: isDeleting }] = useEliminarFaqMutation();
 
   const showNotification = (msg: string) => {
-    setNotification(msg);
-    setTimeout(() => {
-      setNotification(null);
-    }, 4500);
+    notify.success(msg);
   };
 
   const handleOpenCreate = () => {
@@ -61,17 +58,17 @@ export function FaqsPage() {
 
   const handleSaveCreate = async (payload: CrearFaqPayload) => {
     await crearFaq(payload).unwrap();
-    showNotification("Pregunta frecuente creada satisfactoriamente en el servidor (POST /api/faqs).");
+    showNotification("Pregunta frecuente creada satisfactoriamente en el servidor.");
   };
 
   const handleSaveUpdate = async (payload: ActualizarFaqPayload) => {
     await actualizarFaq(payload).unwrap();
-    showNotification("Pregunta frecuente actualizada correctamente (PUT /api/faqs/:id).");
+    showNotification("Pregunta frecuente actualizada correctamente.");
   };
 
   const handleConfirmDelete = async (id: number) => {
     await eliminarFaq(id).unwrap();
-    showNotification("Pregunta frecuente eliminada del catálogo (DELETE /api/faqs/:id).");
+    showNotification("Pregunta frecuente eliminada del catálogo.");
   };
 
   // Filtrado reactivo en memoria por pregunta, respuesta o claves
@@ -90,13 +87,6 @@ export function FaqsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Toast Notificación */}
-      {notification && (
-        <div className="p-4 rounded-tile bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2.5 animate-in fade-in shadow-xs">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{notification}</span>
-        </div>
-      )}
 
       {/* Cabecera y Barra de Filtros */}
       <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 bg-white p-5 rounded-tile border border-linea/80 shadow-xs">

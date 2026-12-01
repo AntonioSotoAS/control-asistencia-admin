@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Modal, Badge, Button } from "@/components/ui";
 import {
   FileText,
@@ -13,7 +14,18 @@ import {
   FileCheck,
   MessageSquare,
   Activity,
+  Pencil,
+  Trash2,
 } from "lucide-react";
+import { useAppSelector } from "@/app/hooks";
+import { puedeGestionarBeneficiarios } from "@/features/auth/puedeGestionar";
+import { PersonaModal } from "@/features/personas/components/PersonaModal";
+import { useActualizarPersonaMutation } from "@/features/personas/services/personasApi";
+import {
+  useEliminarSesionMutation,
+  useGetSesionesQuery,
+} from "@/features/asistencias/services/asistenciasApi";
+import type { ActualizarPersonaPayload } from "@/features/personas/types/persona.types";
 import type { Beneficiario, SeguimientoTipo } from "../types/beneficiario.types";
 
 interface BeneficiarioDetalleModalProps {
@@ -21,6 +33,7 @@ interface BeneficiarioDetalleModalProps {
   onClose: () => void;
   beneficiario: Beneficiario | null;
   onGenerarReporte?: (hitoId: number) => void;
+  onActualizado?: (beneficiario: Beneficiario) => void;
 }
 
 export function getSeguimientoBadgeConfig(seguimiento?: SeguimientoTipo | string | null): {
@@ -43,13 +56,60 @@ export function getSeguimientoBadgeConfig(seguimiento?: SeguimientoTipo | string
   }
 }
 
+function formatearFechaSesion(fecha?: string | null): string {
+  if (!fecha) return "Sin fecha";
+  const partes = /^(\d{4})-(\d{2})-(\d{2})/.exec(fecha);
+  if (!partes) return fecha;
+  return `${partes[3]}/${partes[2]}/${partes[1]}`;
+}
+
 export function BeneficiarioDetalleModal({
   isOpen,
   onClose,
   beneficiario,
   onGenerarReporte,
+  onActualizado,
 }: BeneficiarioDetalleModalProps) {
+  const authUser = useAppSelector((state) => state.auth.user);
+  const puedeGestionar = puedeGestionarBeneficiarios(authUser);
+  const [editando, setEditando] = useState(false);
+  const [sesionAEliminar, setSesionAEliminar] = useState<number | null>(null);
+  const [accionError, setAccionError] = useState<string | null>(null);
+  const [actualizarPersona, { isLoading: guardandoDatos }] = useActualizarPersonaMutation();
+  const [eliminarSesion, { isLoading: eliminandoSesion }] = useEliminarSesionMutation();
+  const { data: sesiones = [], isFetching: cargandoSesiones } = useGetSesionesQuery(
+    { persona_id: beneficiario?.id },
+    { skip: !isOpen || !beneficiario || !puedeGestionar },
+  );
+
   if (!beneficiario) return null;
+
+  const guardarDatos = async (datos: ActualizarPersonaPayload) => {
+    setAccionError(null);
+    const actualizada = await actualizarPersona(datos).unwrap();
+    onActualizado?.({
+      ...beneficiario,
+      nombre: actualizada.nombre,
+      dni: actualizada.dni,
+      email: actualizada.email,
+      telefono: actualizada.telefono,
+      expediente: actualizada.expediente,
+      juzgado: actualizada.juzgado,
+      seguimiento: actualizada.seguimiento,
+    });
+    setEditando(false);
+  };
+
+  const confirmarEliminarSesion = async (id: number) => {
+    setAccionError(null);
+    try {
+      await eliminarSesion(id).unwrap();
+      setSesionAEliminar(null);
+    } catch (err: unknown) {
+      const data = (err as { data?: { message?: string; mensaje?: string } })?.data;
+      setAccionError(data?.message || data?.mensaje || "No se pudo eliminar la sesión.");
+    }
+  };
 
   const seguimientoConfig = getSeguimientoBadgeConfig(beneficiario.seguimiento);
   const SeguimientoIcon = seguimientoConfig.icon;
@@ -60,11 +120,12 @@ export function BeneficiarioDetalleModal({
   const whatsappUrl = cleanPhone ? `https://wa.me/51${cleanPhone}` : undefined;
 
   return (
+    <>
     <Modal
       isOpen={isOpen}
       onClose={onClose}
       title="Ficha Integral del Beneficiario"
-      description="Expediente judicial, progreso del hito y estado de seguimiento"
+      description="Expediente judicial, progreso de las sesiones y estado de seguimiento"
       maxWidth="xl"
       footer={
         <div className="flex items-center justify-between w-full">
@@ -105,6 +166,16 @@ export function BeneficiarioDetalleModal({
           </div>
 
           <div className="flex items-center gap-2 self-stretch md:self-auto justify-end">
+            {puedeGestionar && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setEditando(true)}
+                leftIcon={<Pencil className="w-3.5 h-3.5" />}
+              >
+                Editar datos
+              </Button>
+            )}
             <Badge variant={seguimientoConfig.variant} className="px-3 py-1 font-bold">
               <SeguimientoIcon className="w-3.5 h-3.5 mr-1 inline-block" />
               {seguimientoConfig.label}
@@ -229,7 +300,7 @@ export function BeneficiarioDetalleModal({
           <div className="flex items-center justify-between border-b border-linea pb-2">
             <div className="flex items-center gap-2 text-carbon font-extrabold text-sm">
               <Activity className="w-4 h-4 text-guinda" />
-              <span>Hito Activo de Control y Asistencia</span>
+              <span>Sesiones de Control y Asistencia</span>
             </div>
             {hito && (
               <div className="flex items-center gap-2">
@@ -237,7 +308,7 @@ export function BeneficiarioDetalleModal({
                   variant={hito.completado ? "success" : "info"}
                   className="text-[11px] font-bold"
                 >
-                  {hito.completado ? "Hito Completado" : "En Seguimiento"}
+                  {hito.completado ? "Sesiones completadas" : "En Seguimiento"}
                 </Badge>
                 {onGenerarReporte && (
                   <Button
@@ -246,7 +317,7 @@ export function BeneficiarioDetalleModal({
                     onClick={() => onGenerarReporte(hito.id)}
                     leftIcon={<FileText className="w-3.5 h-3.5 text-[#562599]" />}
                     className="text-xs h-7 px-2.5 font-bold text-[#562599] border-[#562599]/30 hover:bg-[#562599]/10"
-                    title="Imprimir o guardar reporte oficial PDF del hito"
+                    title="Imprimir o guardar constancia oficial en PDF de las sesiones"
                   >
                     Reporte PDF
                   </Button>
@@ -319,15 +390,99 @@ export function BeneficiarioDetalleModal({
             <div className="p-6 text-center text-olivo bg-suave/30 rounded-field border border-linea/60">
               <Calendar className="w-8 h-8 text-olivo/40 mx-auto mb-2" />
               <p className="text-xs font-semibold text-carbon">
-                No registra hito activo en este momento
+                No registra sesiones asignadas en este momento
               </p>
               <p className="text-[11px] text-olivo mt-0.5">
-                Los hitos y sesiones de control pueden ser configurados en el módulo de Hitos.
+                Las sesiones se registran en la pestaña Asistencias.
               </p>
+            </div>
+          )}
+
+          {puedeGestionar && (
+            <div className="border-t border-linea pt-4 space-y-2">
+              <p className="text-xs font-extrabold text-carbon">Sesiones registradas</p>
+              {accionError && (
+                <p className="text-xs font-semibold text-rose-700">{accionError}</p>
+              )}
+              {cargandoSesiones && sesiones.length === 0 ? (
+                <p className="text-xs text-olivo">Cargando sesiones…</p>
+              ) : sesiones.length === 0 ? (
+                <p className="text-xs text-olivo">Este beneficiario no tiene sesiones.</p>
+              ) : (
+                <ul className="divide-y divide-linea rounded-field border border-linea">
+                  {sesiones.map((sesion) => (
+                    <li
+                      key={sesion.id}
+                      className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-carbon">
+                          {sesion.numero ? `Sesión ${sesion.numero}` : "Sesión"} ·{" "}
+                          {formatearFechaSesion(sesion.fecha)}
+                        </p>
+                        <p className="text-olivo">
+                          {sesion.asistio ? "Con asistencia" : "Sin asistencia"} · {sesion.tipo}
+                        </p>
+                      </div>
+                      {sesionAEliminar === sesion.id ? (
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            isLoading={eliminandoSesion}
+                            onClick={() => confirmarEliminarSesion(sesion.id)}
+                          >
+                            Confirmar
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setSesionAEliminar(null)}
+                          >
+                            No
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-rose-700"
+                          title="Eliminar sesión"
+                          onClick={() => {
+                            setAccionError(null);
+                            setSesionAEliminar(sesion.id);
+                          }}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
         </div>
       </div>
     </Modal>
+
+      <PersonaModal
+        isOpen={editando}
+        onClose={() => setEditando(false)}
+        personaToEdit={{
+          id: beneficiario.id,
+          nombre: beneficiario.nombre,
+          dni: beneficiario.dni,
+          email: beneficiario.email,
+          telefono: beneficiario.telefono,
+          expediente: beneficiario.expediente,
+          juzgado: beneficiario.juzgado,
+          seguimiento: beneficiario.seguimiento,
+        }}
+        onSaveCreate={async () => undefined}
+        onSaveUpdate={guardarDatos}
+        isLoading={guardandoDatos}
+      />
+    </>
   );
 }

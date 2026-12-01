@@ -130,7 +130,7 @@ export function BeneficiariosTable({
             <TableHead className="font-extrabold text-carbon">Beneficiario / Causa</TableHead>
             <TableHead className="font-extrabold text-carbon">DNI</TableHead>
             <TableHead className="font-extrabold text-carbon">Seguimiento</TableHead>
-            <TableHead className="font-extrabold text-carbon">Hito y Asistencias</TableHead>
+            <TableHead className="font-extrabold text-carbon">Sesiones y Asistencias</TableHead>
             <TableHead className="font-extrabold text-carbon">Estado Cuenta</TableHead>
             <TableHead className="font-extrabold text-carbon">Contacto</TableHead>
             <TableHead className="text-right font-extrabold text-carbon">Acciones</TableHead>
@@ -233,7 +233,7 @@ export function BeneficiariosTable({
                     </div>
                   ) : (
                     <span className="text-xs text-olivo/60 italic">
-                      Sin hito asignado
+                      Sin sesiones asignadas
                     </span>
                   )}
                 </TableCell>

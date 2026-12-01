@@ -3,13 +3,14 @@ import { PersonasTable } from "../components/PersonasTable";
 import { PersonaUsuarioModal } from "../components/PersonaUsuarioModal";
 import { EliminarPersonaModal } from "../components/EliminarPersonaModal";
 import { Button } from "@/components/ui";
-import { UserPlus, Search, RefreshCw, CheckCircle2 } from "lucide-react";
+import { UserPlus, Search, RefreshCw } from "lucide-react";
 import { useDebounce } from "@/shared/hooks/useDebounce";
 import {
   useGetPersonasQuery,
   useEliminarPersonaMutation,
 } from "../services/personasApi";
 import type { Persona } from "../types/persona.types";
+import { notify } from "@/shared/notify";
 
 export function PersonasPage() {
   const [searchQuery, setSearchQuery] = useState("");
@@ -18,7 +19,6 @@ export function PersonasPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingPersona, setEditingPersona] = useState<Persona | null>(null);
   const [deletingPersona, setDeletingPersona] = useState<Persona | null>(null);
-  const [notification, setNotification] = useState<string | null>(null);
 
   // Consulta directa al backend por ?q=...
   const {
@@ -33,10 +33,7 @@ export function PersonasPage() {
   const [eliminarPersona, { isLoading: isDeleting }] = useEliminarPersonaMutation();
 
   const showNotification = (msg: string) => {
-    setNotification(msg);
-    setTimeout(() => {
-      setNotification(null);
-    }, 4000);
+    notify.success(msg);
   };
 
   const handleOpenCreate = () => {
@@ -60,13 +57,6 @@ export function PersonasPage() {
 
   return (
     <div className="space-y-6">
-      {/* Alerta de notificación */}
-      {notification && (
-        <div className="p-4 rounded-tile bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2.5 animate-in fade-in shadow-xs">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{notification}</span>
-        </div>
-      )}
 
       {/* Cabecera y Barra de Búsqueda */}
       <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 bg-white p-5 rounded-tile border border-linea/80 shadow-xs">

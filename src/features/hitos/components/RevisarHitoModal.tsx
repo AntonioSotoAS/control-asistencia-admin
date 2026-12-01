@@ -92,8 +92,8 @@ export function RevisarHitoModal({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {errorMessage && (
-          <div className="p-3.5 rounded-field bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5 animate-in fade-in">
-            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
+          <div className="p-3.5 rounded-field bg-rose-700 border border-rose-900 text-white text-xs flex items-start gap-2.5 shadow-sm animate-in fade-in">
+            <AlertCircle className="w-4 h-4 shrink-0 text-white mt-0.5" />
             <span className="font-bold">{errorMessage}</span>
           </div>
         )}

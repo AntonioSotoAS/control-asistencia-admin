@@ -14,6 +14,7 @@ import {
 } from "../services/pantallasApi";
 import type { Pantalla } from "../types/pantalla.types";
 import type { Rol } from "@/features/roles/types/rol.types";
+import { pantallaVisibleParaRol } from "../reglasPantalla";
 
 interface AsignarPantallasModalProps {
   isOpen: boolean;
@@ -55,11 +56,11 @@ export function AsignarPantallasModal({
 
     if (pantallasData && Array.isArray(pantallasData)) {
       const assigned = pantallasData
-        .filter((p) => Boolean(p.asignada))
+        .filter((p) => Boolean(p.asignada) && pantallaVisibleParaRol(rol?.codigo, p))
         .map((p) => p.id);
       setSelectedIds(assigned);
     }
-  }, [isOpen, rolId, pantallasData]);
+  }, [isOpen, rolId, pantallasData, rol?.codigo]);
 
   const displayPantallas = useMemo(() => {
     if (pantallasData && pantallasData.length > 0) return pantallasData;
@@ -89,14 +90,17 @@ export function AsignarPantallasModal({
     return groups;
   }, [displayPantallas]);
 
-  const toggleScreen = (id: number) => {
+  const puedeMarcar = (pantalla: Pantalla) => pantallaVisibleParaRol(rol?.codigo, pantalla);
+
+  const toggleScreen = (pantalla: Pantalla) => {
+    if (!puedeMarcar(pantalla)) return;
     setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+      prev.includes(pantalla.id) ? prev.filter((item) => item !== pantalla.id) : [...prev, pantalla.id]
     );
   };
 
   const handleSelectAll = () => {
-    setSelectedIds(displayPantallas.map((p) => p.id));
+    setSelectedIds(displayPantallas.filter((p) => puedeMarcar(p)).map((p) => p.id));
   };
 
   const handleDeselectAll = () => {
@@ -109,7 +113,10 @@ export function AsignarPantallasModal({
     try {
       await asignarPantallas({
         rolId,
-        pantalla_ids: selectedIds,
+        pantalla_ids: selectedIds.filter((id) => {
+          const pantalla = displayPantallas.find((item) => item.id === id);
+          return pantalla ? puedeMarcar(pantalla) : false;
+        }),
       }).unwrap();
 
       if (onSuccess) onSuccess();
@@ -245,21 +252,25 @@ export function AsignarPantallasModal({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {lista.map((p) => {
-                      const isSelected = selectedIds.includes(p.id);
+                      const permitida = puedeMarcar(p);
+                      const isSelected = permitida && selectedIds.includes(p.id);
                       return (
                         <label
                           key={p.id}
-                          className={`flex items-start gap-3 p-3 rounded-tile border text-xs cursor-pointer transition select-none ${
-                            isSelected
-                              ? "bg-guinda/5 border-guinda text-carbon shadow-2xs"
-                              : "bg-white border-linea/80 text-carbon hover:bg-suave/60"
+                          className={`flex items-start gap-3 p-3 rounded-tile border text-xs transition select-none ${
+                            !permitida
+                              ? "bg-suave/40 border-linea/70 text-olivo cursor-not-allowed"
+                              : isSelected
+                              ? "bg-guinda/5 border-guinda text-carbon shadow-2xs cursor-pointer"
+                              : "bg-white border-linea/80 text-carbon hover:bg-suave/60 cursor-pointer"
                           }`}
                         >
                           <input
                             type="checkbox"
                             checked={isSelected}
-                            onChange={() => toggleScreen(p.id)}
-                            className="mt-0.5 rounded accent-guinda h-4 w-4 shrink-0"
+                            disabled={!permitida}
+                            onChange={() => toggleScreen(p)}
+                            className="mt-0.5 rounded accent-guinda h-4 w-4 shrink-0 disabled:cursor-not-allowed"
                           />
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between gap-1">

@@ -38,6 +38,7 @@ export function AgendarFechasModal({
   const [fechas, setFechas] = useState<string[]>([today]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const [indicesRepetidos, setIndicesRepetidos] = useState<number[]>([]);
 
   const isEditing = Boolean(hito?.id && (hito?.fechas?.length || hito?.sesiones?.length));
 
@@ -53,6 +54,7 @@ export function AgendarFechasModal({
     if (isOpen) {
       setErrorMessage(null);
       setFieldErrors({});
+      setIndicesRepetidos([]);
 
       const loadedDates: string[] = [];
       if (hito?.fechas && hito.fechas.length > 0) {
@@ -61,12 +63,15 @@ export function AgendarFechasModal({
         loadedDates.push(...hito.sesiones.map((s) => s.fecha).filter(Boolean));
       }
 
-      if (loadedDates.length > 0) {
-        setFechas(loadedDates.map((d) => (d.includes("T") ? d.split("T")[0] : d)));
-      } else {
-        const now = new Date().toISOString().split("T")[0];
-        setFechas([now]);
+      const normalizadas = loadedDates.map((d) => (d.includes("T") ? d.split("T")[0] : d));
+      const requeridas = Math.min(
+        30,
+        Math.max(1, Number(hito?.sesiones_requeridas || hito?.sesiones_totales || normalizadas.length || 1)),
+      );
+      while (normalizadas.length < requeridas) {
+        normalizadas.push("");
       }
+      setFechas(normalizadas);
     }
   }, [isOpen, hito]);
 
@@ -90,6 +95,33 @@ export function AgendarFechasModal({
       copy[index] = val;
       return copy;
     });
+    setIndicesRepetidos((prev) => prev.filter((item) => item !== index));
+  };
+
+  const mensajeFechaRepetida = (lista: string[]) => {
+    const grupos = new Map<string, number[]>();
+    lista.forEach((fecha, indice) => {
+      const dia = fecha.trim();
+      if (!dia) return;
+      grupos.set(dia, [...(grupos.get(dia) ?? []), indice]);
+    });
+
+    const avisos: string[] = [];
+    const indices: number[] = [];
+    grupos.forEach((posiciones, dia) => {
+      if (posiciones.length < 2) return;
+      posiciones.forEach((indice) => indices.push(indice));
+      const numeros = posiciones.map((indice) => `#${indice + 1}`);
+      const sesiones =
+        numeros.length === 1
+          ? numeros[0]
+          : `${numeros.slice(0, -1).join(", ")} y ${numeros[numeros.length - 1]}`;
+      const [anio, mes, diaMes] = dia.split("-");
+      const visible = diaMes && mes && anio ? `${diaMes}/${mes}/${anio}` : dia;
+      avisos.push(`Las sesiones ${sesiones} tienen la fecha ${visible}.`);
+    });
+
+    return { avisos, indices };
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -100,6 +132,13 @@ export function AgendarFechasModal({
     const validFechas = fechas.filter((f) => f.trim() !== "");
     if (validFechas.length === 0) {
       setErrorMessage("Debes programar al menos una fecha para las sesiones del hito.");
+      return;
+    }
+
+    const repetidas = mensajeFechaRepetida(fechas);
+    if (repetidas.avisos.length > 0) {
+      setIndicesRepetidos(repetidas.indices);
+      setErrorMessage(`No repitas la misma fecha. ${repetidas.avisos.join(" ")}`);
       return;
     }
 
@@ -189,17 +228,21 @@ export function AgendarFechasModal({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {errorMessage && (
-          <div className="p-3.5 rounded-field bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5 animate-in fade-in">
-            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
+          <div className="p-3.5 rounded-field bg-rose-700 border border-rose-900 text-white text-xs flex items-start gap-2.5 shadow-sm animate-in fade-in">
+            <AlertCircle className="w-4 h-4 shrink-0 text-white mt-0.5" />
             <div className="space-y-1">
               <p className="font-bold">{errorMessage}</p>
               {Object.keys(fieldErrors).length > 0 && (
-                <ul className="list-disc list-inside space-y-0.5 text-[11px] text-rose-700">
-                  {Object.entries(fieldErrors).map(([field, msgs]) => (
-                    <li key={field}>
-                      <strong>{field}:</strong> {msgs.join(", ")}
-                    </li>
-                  ))}
+                <ul className="list-disc list-inside space-y-0.5 text-[11px] text-rose-100">
+                  {Object.entries(fieldErrors).map(([field, msgs]) => {
+                    const indice = /^fechas\.(\d+)$/.exec(field);
+                    const etiqueta = indice ? `Sesión #${Number(indice[1]) + 1}` : field;
+                    return (
+                      <li key={field}>
+                        <strong>{etiqueta}:</strong> {msgs.join(", ")}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -241,13 +284,14 @@ export function AgendarFechasModal({
           <div className="max-h-64 overflow-y-auto space-y-2 pr-1">
             {fechas.map((fechaVal, idx) => {
               const tieneAsistencia = fechasConAsistencia.has(fechaVal);
+              const repetida = indicesRepetidos.includes(idx);
 
               return (
                 <div key={idx} className="flex items-center gap-2">
-                  <span className="w-6 text-xs font-mono font-bold text-olivo text-center">
+                  <span className={`w-7 text-xs font-mono font-bold text-center rounded ${repetida ? "bg-rose-700 text-white py-1" : "text-olivo"}`}>
                     #{idx + 1}
                   </span>
-                  <div className="flex-1">
+                  <div className={`flex-1 ${repetida ? "rounded-field ring-2 ring-rose-700" : ""}`}>
                     <Input
                       type="date"
                       value={fechaVal}
@@ -259,10 +303,10 @@ export function AgendarFechasModal({
 
                   {tieneAsistencia && (
                     <span
-                      className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded shrink-0"
+                      className="inline-flex items-center gap-1 text-[10px] font-bold text-white bg-emerald-700 border border-emerald-900 px-2 py-1 rounded shrink-0"
                       title="Esta fecha ya cuenta con asistencia registrada y no debe eliminarse"
                     >
-                      <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                      <CheckCircle2 className="w-3 h-3 text-white" />
                       Asistió
                     </span>
                   )}

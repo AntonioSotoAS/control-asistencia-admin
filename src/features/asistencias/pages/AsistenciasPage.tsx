@@ -3,11 +3,11 @@ import { AsistenciasTable } from "../components/AsistenciasTable";
 import { RegistroAsistenciaModal } from "../components/RegistroAsistenciaModal";
 import { EditarFechaSesionModal } from "../components/EditarFechaSesionModal";
 import { AgendarFechasModal } from "@/features/hitos/components/AgendarFechasModal";
+import { FechasSesionesLista } from "@/features/hitos/components/FechasSesionesLista";
 import { Button, Badge } from "@/components/ui";
 import {
   Search,
   RefreshCw,
-  CheckCircle2,
   User,
   Calendar,
   Building2,
@@ -15,17 +15,20 @@ import {
   Clock,
   Layers,
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   X,
   AlertCircle,
   CheckCircle,
-  CalendarDays,
   Upload,
 } from "lucide-react";
 import { useDebounce } from "@/shared/hooks/useDebounce";
 import {
   useGetSesionesQuery,
+  useGetSesionesPaginadasQuery,
   useRegistrarSesionMutation,
   useReprogramarFechaSesionMutation,
+  useAnularAsistenciaMutation,
 } from "../services/asistenciasApi";
 import { useGetBeneficiariosQuery } from "@/features/beneficiarios/services/beneficiariosApi";
 import {
@@ -37,9 +40,72 @@ import type {
   RegistrarSesionPayload,
   SesionAsistencia,
   Asistencia,
+  SesionesPaginacion,
 } from "../types/asistencia.types";
+import type { BeneficiariosPaginacion } from "@/features/beneficiarios/types/beneficiario.types";
+import { notify } from "@/shared/notify";
 
-export function AsistenciasPage() {
+const POR_PAGINA_BENEFICIARIOS = 12;
+const POR_PAGINA_SESIONES = 15;
+
+function Paginador({
+  paginacion,
+  disabled,
+  onPrev,
+  onNext,
+  etiqueta,
+}: {
+  paginacion?: BeneficiariosPaginacion | SesionesPaginacion;
+  disabled?: boolean;
+  onPrev: () => void;
+  onNext: () => void;
+  etiqueta: string;
+}) {
+  if (!paginacion || paginacion.total <= 0) return null;
+
+  return (
+    <div className="bg-white rounded-tile border border-linea/80 shadow-xs p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-olivo">
+      <div>
+        Mostrando{" "}
+        <strong className="text-carbon">{paginacion.from ?? 0}</strong>
+        –
+        <strong className="text-carbon">{paginacion.to ?? 0}</strong>
+        {" de "}
+        <strong className="text-carbon">{paginacion.total}</strong>
+        {" "}
+        {etiqueta}
+        {" · página "}
+        <strong className="text-carbon">{paginacion.current_page}</strong>
+        {" de "}
+        <strong className="text-carbon">{paginacion.last_page}</strong>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onPrev}
+          disabled={paginacion.current_page <= 1 || disabled}
+          className="h-8 px-2 text-xs"
+        >
+          <ChevronLeft className="w-4 h-4 mr-1" />
+          Anterior
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onNext}
+          disabled={!paginacion.has_more_pages || disabled}
+          className="h-8 px-2 text-xs"
+        >
+          Siguiente
+          <ChevronRight className="w-4 h-4 ml-1" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function AsistenciasPage({ embebida = false }: { embebida?: boolean }) {
   const [searchTerm, setSearchTerm] = useState("");
   const debouncedSearch = useDebounce(searchTerm, 300);
 
@@ -52,6 +118,8 @@ export function AsistenciasPage() {
 
   // Modo de vista: "jerarquico" (por persona e hito) o "global" (todas las sesiones)
   const [viewMode, setViewMode] = useState<"jerarquico" | "global">("jerarquico");
+  const [paginaBeneficiarios, setPaginaBeneficiarios] = useState(1);
+  const [paginaSesiones, setPaginaSesiones] = useState(1);
 
   // Modales
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -67,25 +135,40 @@ export function AsistenciasPage() {
   const [sesionForEditFecha, setSesionForEditFecha] =
     useState<SesionAsistencia | null>(null);
 
-  const [notification, setNotification] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPaginaBeneficiarios(1);
+    setPaginaSesiones(1);
+  }, [debouncedSearch]);
 
   // 1. Consulta de beneficiarios para búsqueda por Nombre o DNI
+  const busquedaLista = debouncedSearch.trim().length >= 2;
   const {
-    data: beneficiarios = [],
+    data: listadoBeneficiarios,
     isFetching: isFetchingBeneficiarios,
   } = useGetBeneficiariosQuery(
-    debouncedSearch.trim() ? { q: debouncedSearch.trim() } : undefined
+    {
+      q: debouncedSearch.trim(),
+      page: paginaBeneficiarios,
+      limit: POR_PAGINA_BENEFICIARIOS,
+    },
+    { skip: viewMode !== "jerarquico" || !busquedaLista || Boolean(selectedBeneficiario) },
   );
+  const beneficiarios = listadoBeneficiarios?.items ?? [];
+  const paginacionBeneficiarios = listadoBeneficiarios?.pagination;
 
   // 2. Consulta de hitos del beneficiario seleccionado
   const {
-    data: hitosBeneficiario = [],
+    data: hitosBeneficiarioData,
     isFetching: isFetchingHitos,
     refetch: refetchHitos,
   } = useGetHitosAdminQuery(
     selectedBeneficiario ? { persona_id: selectedBeneficiario.id } : undefined,
     { skip: !selectedBeneficiario }
   );
+  // Referencia estable: un `= []` por defecto crea un array nuevo en cada
+  // render y dispara el useEffect de preselección una y otra vez.
+  const hitosBeneficiario = useMemo(() => hitosBeneficiarioData ?? [], [hitosBeneficiarioData]);
 
   // Pre-seleccionar el primer hito disponible del beneficiario
   useEffect(() => {
@@ -113,11 +196,33 @@ export function AsistenciasPage() {
   }, [viewMode, selectedBeneficiario, selectedHitoId]);
 
   const {
-    data: sesiones = [],
-    isLoading: isLoadingSesiones,
-    isFetching: isFetchingSesiones,
-    refetch: refetchSesiones,
-  } = useGetSesionesQuery(queryParams);
+    data: sesionesHito = [],
+    isLoading: isLoadingSesionesHito,
+    isFetching: isFetchingSesionesHito,
+    refetch: refetchSesionesHito,
+  } = useGetSesionesQuery(queryParams, {
+    skip: viewMode !== "jerarquico" || !selectedBeneficiario,
+  });
+
+  const {
+    data: listadoSesiones,
+    isLoading: isLoadingSesionesGlobal,
+    isFetching: isFetchingSesionesGlobal,
+    refetch: refetchSesionesGlobal,
+  } = useGetSesionesPaginadasQuery(
+    {
+      q: debouncedSearch.trim() || undefined,
+      page: paginaSesiones,
+      limit: POR_PAGINA_SESIONES,
+    },
+    { skip: viewMode !== "global" },
+  );
+
+  const sesiones = viewMode === "global" ? (listadoSesiones?.items ?? []) : sesionesHito;
+  const isLoadingSesiones = viewMode === "global" ? isLoadingSesionesGlobal : isLoadingSesionesHito;
+  const isFetchingSesiones = viewMode === "global" ? isFetchingSesionesGlobal : isFetchingSesionesHito;
+  const refetchSesiones = viewMode === "global" ? refetchSesionesGlobal : refetchSesionesHito;
+  const paginacionSesiones = listadoSesiones?.pagination;
 
   const [registrarSesion, { isLoading: isRegistering }] =
     useRegistrarSesionMutation();
@@ -127,37 +232,42 @@ export function AsistenciasPage() {
 
   const [editarFechasHito, { isLoading: isEditandoHitoFechas }] =
     useEditarFechasHitoMutation();
+  const [anularAsistencia] = useAnularAsistenciaMutation();
+  const [eliminandoId, setEliminandoId] = useState<number | null>(null);
 
-  const showNotification = (msg: string) => {
-    setNotification(msg);
-    setTimeout(() => {
-      setNotification(null);
-    }, 4500);
+  const showNotification = (msg: string, error = false) => {
+    if (error) notify.error(msg);
+    else notify.success(msg);
   };
 
   const handleRegistrar = async (payload: RegistrarSesionPayload) => {
     await registrarSesion(payload).unwrap();
     showNotification("Marcación y prueba registradas exitosamente en el servidor.");
-    refetchSesiones();
-    if (selectedBeneficiario) {
-      refetchHitos();
-    }
   };
 
   const handleReprogramarFecha = async ({ id, fecha }: { id: number; fecha: string }) => {
     await reprogramarFechaSesion({ id, fecha }).unwrap();
     showNotification(`Fecha de la sesión #${id} actualizada exitosamente a ${fecha}.`);
-    refetchSesiones();
-    if (selectedBeneficiario) {
-      refetchHitos();
+  };
+
+  const handleEliminarAsistencia = async (sesion: Asistencia) => {
+    setEliminandoId(sesion.id);
+    try {
+      await anularAsistencia(sesion.id).unwrap();
+      showNotification(
+        `Se eliminó la asistencia de la sesión #${sesion.numero || sesion.id}. La fecha queda disponible para subir la prueba de nuevo.`,
+      );
+    } catch (err: unknown) {
+      const data = (err as { data?: { message?: string; mensaje?: string } })?.data;
+      showNotification(data?.message || data?.mensaje || "No se pudo eliminar la asistencia.", true);
+    } finally {
+      setEliminandoId(null);
     }
   };
 
   const handleSaveHitoFechas = async ({ id, fechas }: { id: number; fechas: string[] }) => {
     await editarFechasHito({ id, fechas }).unwrap();
     showNotification(`Fechas del hito #${id} actualizadas exitosamente (${fechas.length} sesiones).`);
-    refetchHitos();
-    refetchSesiones();
   };
 
   // Hito activo actualmente seleccionado
@@ -221,16 +331,10 @@ export function AsistenciasPage() {
 
   return (
     <div className="space-y-6">
-      {/* Toast Notificación */}
-      {notification && (
-        <div className="p-4 rounded-tile bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2.5 animate-in fade-in shadow-xs">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{notification}</span>
-        </div>
-      )}
 
       {/* Cabecera Principal */}
       <div className="bg-white p-5 rounded-tile border border-linea/80 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        {!embebida && (
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-guinda text-white flex items-center justify-center font-bold text-xs shadow-xs">
@@ -244,12 +348,18 @@ export function AsistenciasPage() {
             Busca por Nombre o DNI, modifica las fechas de las sesiones y sube comprobantes de asistencia válidos para asistentes y jueces.
           </p>
         </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Selector de Modo */}
-          <div className="flex items-center bg-suave/80 p-1 rounded-field border border-linea text-xs">
+          <div className="flex items-center bg-suave/80 p-1 rounded-field border border-linea text-xs" data-tour="asistencias-modo">
             <button
-              onClick={() => setViewMode("jerarquico")}
+              type="button"
+              aria-pressed={viewMode === "jerarquico"}
+              onClick={() => {
+                setViewMode("jerarquico");
+                setPaginaBeneficiarios(1);
+              }}
               className={`px-3 py-1.5 rounded-md font-bold transition flex items-center gap-1.5 cursor-pointer ${
                 viewMode === "jerarquico"
                   ? "bg-white text-carbon shadow-xs"
@@ -257,10 +367,15 @@ export function AsistenciasPage() {
               }`}
             >
               <User className="w-3.5 h-3.5" />
-              Por Beneficiario e Hito
+              Por Beneficiario
             </button>
             <button
-              onClick={() => setViewMode("global")}
+              type="button"
+              aria-pressed={viewMode === "global"}
+              onClick={() => {
+                setViewMode("global");
+                setPaginaSesiones(1);
+              }}
               className={`px-3 py-1.5 rounded-md font-bold transition flex items-center gap-1.5 cursor-pointer ${
                 viewMode === "global"
                   ? "bg-white text-carbon shadow-xs"
@@ -289,10 +404,11 @@ export function AsistenciasPage() {
             variant="primary"
             size="sm"
             onClick={handleOpenRegistrarGeneral}
+            data-tour="asistencias-marcar"
             leftIcon={<Upload className="w-4 h-4" />}
             className="font-bold shadow-xs bg-[#562599] hover:bg-[#471e7f] text-white"
           >
-            Marcar Asistencia / Subir Prueba
+            Marcar asistencia
           </Button>
         </div>
       </div>
@@ -302,7 +418,7 @@ export function AsistenciasPage() {
         <div className="space-y-4">
           {!selectedBeneficiario ? (
             /* Buscador de Persona por Nombre o DNI */
-            <div className="bg-white p-5 rounded-tile border border-linea/80 shadow-xs space-y-4">
+            <div className="bg-white p-5 rounded-tile border border-linea/80 shadow-xs space-y-4" data-tour="asistencias-buscar">
               <div className="space-y-1">
                 <h4 className="text-sm font-extrabold text-carbon flex items-center gap-2">
                   <Search className="w-4 h-4 text-guinda" />
@@ -329,7 +445,7 @@ export function AsistenciasPage() {
               <div className="pt-2">
                 <div className="flex items-center justify-between pb-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-olivo">
-                    Beneficiarios encontrados ({beneficiarios.length})
+                    Beneficiarios encontrados ({paginacionBeneficiarios?.total ?? beneficiarios.length})
                   </span>
                   {isFetchingBeneficiarios && (
                     <span className="text-xs text-olivo italic animate-pulse">
@@ -384,10 +500,19 @@ export function AsistenciasPage() {
 
                   {beneficiarios.length === 0 && !isFetchingBeneficiarios && (
                     <div className="col-span-full p-8 text-center bg-suave/40 rounded-tile border border-linea text-xs text-olivo">
-                      No se encontraron beneficiarios con "{searchTerm}". Intenta con otro nombre o DNI.
+                      {busquedaLista
+                        ? `No se encontraron beneficiarios con "${searchTerm}". Intenta con otro nombre o DNI.`
+                        : "Escribe al menos 2 caracteres del nombre o del DNI para buscar."}
                     </div>
                   )}
                 </div>
+                <Paginador
+                  paginacion={paginacionBeneficiarios}
+                  disabled={isFetchingBeneficiarios}
+                  etiqueta="beneficiarios"
+                  onPrev={() => setPaginaBeneficiarios((actual) => Math.max(1, actual - 1))}
+                  onNext={() => setPaginaBeneficiarios((actual) => actual + 1)}
+                />
               </div>
             </div>
           ) : (
@@ -454,8 +579,8 @@ export function AsistenciasPage() {
                 </div>
 
                 {hitosBeneficiario.length === 0 ? (
-                  <div className="p-6 rounded-field bg-amber-50/70 border border-amber-200 text-amber-900 text-xs flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <div className="p-6 rounded-field bg-amber-700 border border-amber-900 text-white text-xs flex items-center gap-2 shadow-sm">
+                    <AlertCircle className="w-4 h-4 text-white shrink-0" />
                     <span>Este beneficiario aún no tiene fechas de hitos ni sesiones programadas.</span>
                   </div>
                 ) : (
@@ -523,17 +648,18 @@ export function AsistenciasPage() {
                         </span>
                       </div>
 
-                      {/* Botón para Modificar Fechas de las Sesiones del Hito */}
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => setIsEditHitoModalOpen(true)}
-                        leftIcon={<CalendarDays className="w-4 h-4 text-white" />}
-                        className="bg-[#562599] hover:bg-[#471e7f] text-white font-bold shrink-0 shadow-xs"
-                      >
-                        Modificar Fechas de Sesiones
-                      </Button>
                     </div>
+
+                    <FechasSesionesLista
+                      requeridas={Number(currentHito.sesiones_requeridas || currentHito.sesiones_totales || sesiones.length)}
+                      sesiones={(sesiones.length >= (currentHito.sesiones?.length || 0) ? sesiones : currentHito.sesiones || []).map((sesion) => ({
+                        id: sesion.id,
+                        numero: sesion.numero,
+                        fecha: sesion.fecha,
+                        asistio: Boolean(sesion.asistio),
+                      }))}
+                      onProgramar={() => setIsEditHitoModalOpen(true)}
+                    />
 
                     <div className="w-full h-2.5 bg-linea/50 rounded-full overflow-hidden">
                       <div
@@ -569,8 +695,10 @@ export function AsistenciasPage() {
                   <AsistenciasTable
                     asistencias={sesiones}
                     isLoading={isLoadingSesiones}
+                    eliminandoId={eliminandoId}
                     onMarcarSesion={handleMarcarSesionFila}
                     onEditarFecha={handleEditarFechaFila}
+                    onEliminarAsistencia={handleEliminarAsistencia}
                   />
                 </div>
               </div>
@@ -599,10 +727,19 @@ export function AsistenciasPage() {
             <AsistenciasTable
               asistencias={sesiones}
               isLoading={isLoadingSesiones}
+              eliminandoId={eliminandoId}
               onMarcarSesion={handleMarcarSesionFila}
               onEditarFecha={handleEditarFechaFila}
+              onEliminarAsistencia={handleEliminarAsistencia}
             />
           </div>
+          <Paginador
+            paginacion={paginacionSesiones}
+            disabled={isFetchingSesiones}
+            etiqueta="sesiones"
+            onPrev={() => setPaginaSesiones((actual) => Math.max(1, actual - 1))}
+            onNext={() => setPaginaSesiones((actual) => actual + 1)}
+          />
         </div>
       )}
 

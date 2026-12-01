@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import axios from "axios";
+import { API_BASE_URL } from "@/shared/services/baseApi";
 import { StatsOverview } from "../components/StatsOverview";
 import { MonitorInasistencias } from "../components/MonitorInasistencias";
 import { FichaContactoModal } from "../components/FichaContactoModal";
@@ -9,7 +10,7 @@ import { RecentActivityList } from "../components/RecentActivityList";
 import { SatisfaccionCard } from "../components/SatisfaccionCard";
 import { JustificacionModal } from "@/features/justificaciones/components/JustificacionModal";
 import { Button } from "@/components/ui";
-import { RefreshCw, CheckCircle2, PhoneCall, ShieldAlert } from "lucide-react";
+import { RefreshCw, PhoneCall, ShieldAlert } from "lucide-react";
 import { useGetSesionesQuery } from "@/features/asistencias/services/asistenciasApi";
 import { useGetPersonasQuery } from "@/features/personas/services/personasApi";
 import {
@@ -26,6 +27,7 @@ import type {
 import type { RegistrarJustificacionPayload } from "@/features/justificaciones/types/justificacion.types";
 import type { Persona } from "@/features/personas/types/persona.types";
 import type { Justificacion } from "@/features/justificaciones/types/justificacion.types";
+import { notify } from "@/shared/notify";
 
 export function DashboardPage() {
   const [selectedAlertaForFicha, setSelectedAlertaForFicha] =
@@ -34,7 +36,6 @@ export function DashboardPage() {
   const [selectedAlertaForJustificacion, setSelectedAlertaForJustificacion] =
     useState<AlertaInasistencia | null>(null);
 
-  const [notification, setNotification] = useState<string | null>(null);
 
   // Estado para métricas reales del dashboard
   const [metrics, setMetrics] = useState<any>(null);
@@ -44,11 +45,14 @@ export function DashboardPage() {
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
 
     axios
-      .get("/api/dashboard/stats", { headers })
+      .get(`${API_BASE_URL}/dashboard/stats`, { headers })
       .then((res) => {
         setMetrics(res.data?.data || res.data);
       })
       .catch((err) => {
+        // Si el backend no expone /dashboard/stats (404), las métricas se
+        // calculan localmente a partir de sesiones y personas.
+        if (axios.isAxiosError(err) && err.response?.status === 404) return;
         console.error(err);
       });
   };
@@ -59,23 +63,28 @@ export function DashboardPage() {
 
   // Consultas directas a las APIs reales
   const {
-    data: sesiones = [],
+    data: sesionesData,
     isLoading: isLoadingSesiones,
     isFetching: isFetchingSesiones,
     refetch: refetchSesiones,
   } = useGetSesionesQuery();
 
   const {
-    data: personas = [],
+    data: personasData,
     isLoading: isLoadingPersonas,
     isFetching: isFetchingPersonas,
     refetch: refetchPersonas,
   } = useGetPersonasQuery();
 
   const {
-    data: justificaciones = [],
+    data: justificacionesData,
     refetch: refetchJustificaciones,
   } = useGetJustificacionesQuery();
+
+  // Referencias estables para que los useMemo no se recalculen en cada render mientras carga.
+  const sesiones = useMemo(() => sesionesData ?? [], [sesionesData]);
+  const personas = useMemo(() => personasData ?? [], [personasData]);
+  const justificaciones = useMemo(() => justificacionesData ?? [], [justificacionesData]);
 
   const {
     refetch: refetchHitos,
@@ -85,10 +94,7 @@ export function DashboardPage() {
     useRegistrarJustificacionMutation();
 
   const showNotification = (msg: string) => {
-    setNotification(msg);
-    setTimeout(() => {
-      setNotification(null);
-    }, 4500);
+    notify.success(msg);
   };
 
   const handleRefreshAll = () => {
@@ -342,13 +348,6 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      {/* Notificación Toast */}
-      {notification && (
-        <div className="p-4 rounded-tile bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2.5 animate-in fade-in shadow-xs">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{notification}</span>
-        </div>
-      )}
 
       {/* Banner de Bienvenida y Acciones de Control */}
       <div className="bg-white p-5 rounded-tile border border-linea/80 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">

@@ -4,8 +4,6 @@ import {
   LayoutDashboard,
   Users,
   Flag,
-  CalendarCheck2,
-  FileCheck2,
   UserCog,
   ShieldCheck,
   SlidersHorizontal,
@@ -17,6 +15,7 @@ import {
 import { cn } from "@/shared/utils/cn";
 import { useAppDispatch, useAppSelector } from "@/app/hooks";
 import { logout } from "@/features/auth/services/authSlice";
+import { baseApi } from "@/shared/services/baseApi";
 import { useLogoutMutation } from "@/features/auth/services/authApi";
 import { useGetJustificacionesQuery } from "@/features/justificaciones";
 import { useGetMisPantallasQuery } from "@/features/pantallas/services/pantallasApi";
@@ -37,12 +36,6 @@ const navItems: NavItem[] = [
   { name: "Dashboard", to: "/", icon: LayoutDashboard },
   { name: "Beneficiarios", to: "/beneficiarios", icon: Users },
   { name: "Hitos", to: "/hitos", icon: Flag },
-  { name: "Asistencias", to: "/asistencias", icon: CalendarCheck2 },
-  {
-    name: "Justificaciones",
-    to: "/justificaciones",
-    icon: FileCheck2,
-  },
   { name: "Expedientes", to: "/expedientes", icon: Scale },
   { name: "Cuentas de Acceso", to: "/cuentas", icon: UserCog },
   { name: "Roles", to: "/roles", icon: ShieldCheck },
@@ -54,18 +47,16 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const authUser = useAppSelector((state) => state.auth.user);
+  const sesionId = authUser?.id ?? authUser?.identificador ?? "";
 
-  // Consulta en tiempo real las pantallas asignadas al usuario actual (reactivo con RTK Query)
-  const { data: misPantallas } = useGetMisPantallasQuery(undefined, {
-    skip: !authUser,
+  // La clave es el usuario: el caché del admin no se reutiliza con otro perfil.
+  const { data: misPantallas } = useGetMisPantallasQuery(sesionId, {
+    skip: !authUser || sesionId === "",
   });
-
-  const rol = authUser?.rol?.toLowerCase();
-  const isSuperAdmin = rol === "superadmin" || rol === "admin";
 
   // Lista de códigos permitidos para el usuario
   const codigosPermitidos = useMemo(() => {
-    if (misPantallas && Array.isArray(misPantallas)) {
+    if (Array.isArray(misPantallas)) {
       return misPantallas.map((p) => p.codigo?.toLowerCase());
     }
     if (authUser?.pantallas && Array.isArray(authUser.pantallas) && authUser.pantallas.length > 0) {
@@ -76,56 +67,32 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
 
   // Filtrado reactivo de ítems de menú según permisos de pantalla
   const itemsVisibles = useMemo(() => {
+    if (codigosPermitidos === null) return [];
+
     return navItems.filter((item) => {
-      // Normalizar la ruta a código de pantalla (ej: "/" -> "dashboard", "/beneficiarios" -> "beneficiarios")
       const codigo = (item.to === "/" ? "dashboard" : item.to.replace(/^\//, "")).toLowerCase();
 
-      // Si ya cargaron las pantallas asignadas, se respeta estrictamente la lista de permisos
-      if (codigosPermitidos !== null) {
-        if (codigo === "usuarios" || codigo === "cuentas") {
-          return (
-            codigosPermitidos.includes("usuarios") ||
-            codigosPermitidos.includes("cuentas") ||
-            codigosPermitidos.includes("cuentas-acceso") ||
-            codigosPermitidos.includes("cuentas_acceso") ||
-            codigosPermitidos.includes("personas")
-          );
-        }
-        if (codigo === "expedientes" || codigo === "actos-procesales") {
-          return (
-            codigosPermitidos.includes("expedientes") ||
-            codigosPermitidos.includes("expediente") ||
-            codigosPermitidos.includes("actos-procesales") ||
-            codigosPermitidos.includes("actos_procesales") ||
-            codigosPermitidos.includes("actosprocesales")
-          );
-        }
-        if ((codigo === "asistencias" || codigo === "hitos") && (rol === "juez" || rol === "asistente" || rol === "admin" || rol === "superadmin")) {
-          return true;
-        }
-        return codigosPermitidos.includes(codigo);
+      if (codigo === "usuarios" || codigo === "cuentas") {
+        return (
+          codigosPermitidos.includes("usuarios") ||
+          codigosPermitidos.includes("cuentas") ||
+          codigosPermitidos.includes("cuentas-acceso") ||
+          codigosPermitidos.includes("cuentas_acceso") ||
+          codigosPermitidos.includes("personas")
+        );
       }
-
-      // Si aún está cargando por primera vez en superadmin/admin, muestra todo temporalmente
-      if (isSuperAdmin) {
-        return true;
+      if (codigo === "expedientes" || codigo === "actos-procesales") {
+        return (
+          codigosPermitidos.includes("expedientes") ||
+          codigosPermitidos.includes("expediente") ||
+          codigosPermitidos.includes("actos-procesales") ||
+          codigosPermitidos.includes("actos_procesales") ||
+          codigosPermitidos.includes("actosprocesales")
+        );
       }
-
-      // Módulos base por defecto para otros roles mientras se sincroniza
-      return [
-        "dashboard",
-        "beneficiarios",
-        "hitos",
-        "asistencias",
-        "justificaciones",
-        "expedientes",
-        "actos-procesales",
-        "cuentas",
-        "usuarios",
-        "faqs",
-      ].includes(codigo);
+      return codigosPermitidos.includes(codigo);
     });
-  }, [codigosPermitidos, isSuperAdmin]);
+  }, [codigosPermitidos]);
 
   const { data: justificaciones } = useGetJustificacionesQuery(undefined, {
     skip: !authUser,
@@ -144,6 +111,7 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
       // Proceder con el cierre local incluso si la red no responde
     }
     dispatch(logout());
+    dispatch(baseApi.util.resetApiState());
     navigate("/login");
   };
 
@@ -161,12 +129,12 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
       {/* Sidebar container */}
       <aside
         className={cn(
-          "fixed top-0 bottom-0 left-0 z-40 w-72 bg-white border-r border-linea/80 flex flex-col transition-transform duration-300 ease-in-out lg:translate-x-0 lg:static",
+          "fixed inset-y-0 left-0 z-40 flex h-dvh w-72 shrink-0 flex-col overflow-hidden border-r border-linea/80 bg-white transition-transform duration-300 ease-in-out lg:static lg:translate-x-0",
           isOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >
         {/* Brand Header */}
-        <div className="h-20 px-6 flex items-center justify-between border-b border-linea/70 bg-[#faf9f6]">
+        <div className="h-20 shrink-0 px-6 flex items-center justify-between border-b border-linea/70 bg-[#faf9f6]">
           <div className="flex items-center gap-3">
             <img
               src="/logo/sigma-lOGO-192.png"
@@ -193,7 +161,7 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
         </div>
 
         {/* Navigation list */}
-        <div className="flex-1 py-6 px-4 space-y-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto py-6 px-4 space-y-1">
           <div className="px-3 pb-2 text-[11px] font-bold uppercase tracking-wider text-olivo/70">
             Módulos Principales
           </div>
@@ -231,7 +199,7 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
                     </div>
                     {(() => {
                       const badgeValue =
-                        item.to === "/justificaciones"
+                        item.to === "/beneficiarios"
                           ? pendingJustificaciones && pendingJustificaciones > 0
                             ? pendingJustificaciones
                             : undefined
@@ -260,7 +228,7 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
         </div>
 
         {/* User Profile & Logout footer */}
-        <div className="p-4 border-t border-linea/70 bg-[#fdfdfc]">
+        <div className="shrink-0 border-t border-linea/70 bg-[#fdfdfc] p-4">
           <div className="flex items-center justify-between p-3 rounded-tile bg-suave/60 border border-linea/60">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-9 h-9 rounded-full bg-olivo/20 text-olivo flex items-center justify-center font-bold text-sm shrink-0">

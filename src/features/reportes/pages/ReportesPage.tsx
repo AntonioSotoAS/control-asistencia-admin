@@ -3,6 +3,7 @@ import { ReporteFiltros } from "../components/ReporteFiltros";
 import { ResumenReporteCards } from "../components/ResumenReporteCards";
 import { useGetReporteConsolidadoQuery } from "../services/reportesApi";
 import type { ReporteItem, ReporteFiltrosState } from "../types/reporte.types";
+import { notify } from "@/shared/notify";
 
 const fallbackReporte: ReporteItem[] = [
   {
@@ -54,11 +55,11 @@ export function ReportesPage() {
   const items = apiData && apiData.length > 0 ? apiData : fallbackReporte;
 
   const handleExportExcel = () => {
-    alert("Generando archivo Excel consolidado con datos del periodo seleccionado...");
+    notify.info("Se está generando el archivo Excel consolidado del periodo seleccionado.", "Exportación en curso");
   };
 
   const handleExportPdf = () => {
-    alert("Generando informe ejecutivo PDF formal con logotipo institucional...");
+    notify.info("Se está generando el informe ejecutivo en PDF.", "Exportación en curso");
   };
 
   return (

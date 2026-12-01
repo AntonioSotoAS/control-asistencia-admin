@@ -26,6 +26,7 @@ import type {
   SesionAsistencia,
   RegistrarSesionPayload,
 } from "@/features/asistencias/types/asistencia.types";
+import { notify } from "@/shared/notify";
 
 interface DetalleHitoAdminModalProps {
   isOpen: boolean;
@@ -44,7 +45,7 @@ export function DetalleHitoAdminModal({
   onRevisar,
   onGenerarReporte,
 }: DetalleHitoAdminModalProps) {
-  const { data: hito, isLoading, refetch } = useGetHitoAdminByIdQuery(hitoId!, {
+  const { data: hito, isLoading } = useGetHitoAdminByIdQuery(hitoId!, {
     skip: !isOpen || !hitoId,
   });
 
@@ -64,13 +65,9 @@ export function DetalleHitoAdminModal({
   >(null);
   const [sesionForFecha, setSesionForFecha] =
     useState<SesionAsistencia | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 4500);
+    notify.success(msg);
   };
 
   if (!isOpen) return null;
@@ -178,7 +175,6 @@ export function DetalleHitoAdminModal({
     await registrarSesion(payloadToSend).unwrap();
     setSesionForPrueba(null);
     showToast(`Prueba y asistencia guardadas para la sesión #${payload.numero || ""}.`);
-    await refetch();
   };
 
   const handleReprogramarFecha = async ({
@@ -191,7 +187,6 @@ export function DetalleHitoAdminModal({
     await reprogramarFechaSesion({ id, fecha }).unwrap();
     setSesionForFecha(null);
     showToast(`Fecha de la sesión actualizada exitosamente a ${fecha}.`);
-    await refetch();
   };
 
   return (
@@ -268,13 +263,6 @@ export function DetalleHitoAdminModal({
           </div>
         ) : (
           <div className="space-y-5">
-            {/* Notificación Toast interna */}
-            {toastMessage && (
-              <div className="p-3.5 rounded-tile bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2.5 animate-in fade-in shadow-xs">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>{toastMessage}</span>
-              </div>
-            )}
 
             {/* Ficha Beneficiario */}
             <div className="p-4 rounded-tile bg-suave/80 border border-linea space-y-3">

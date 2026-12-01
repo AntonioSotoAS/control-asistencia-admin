@@ -4,6 +4,7 @@ import { Lock, User, Eye, EyeOff, AlertCircle, Loader2 } from "lucide-react";
 import { useLoginMutation } from "../services/authApi";
 import { useAppDispatch } from "@/app/hooks";
 import { setCredentials } from "../services/authSlice";
+import { baseApi } from "@/shared/services/baseApi";
 import type { UserProfile } from "../types/auth.types";
 
 export function LoginPage() {
@@ -59,12 +60,6 @@ export function LoginPage() {
           response.pantallas ||
           (Array.isArray(response.data?.pantallas) ? (response.data?.pantallas as string[]) : undefined);
 
-        const rol = (rawUserData?.rol || "").toLowerCase().trim();
-        if (rol === "beneficiario") {
-          setErrorMessage("El beneficiario ingresa desde la aplicación.");
-          return;
-        }
-
         const usuarioFinal: UserProfile = {
           ...(rawUserData || {
             identificador,
@@ -74,13 +69,20 @@ export function LoginPage() {
           ...(pantallas ? { pantallas } : {}),
         };
 
+        dispatch(baseApi.util.resetApiState());
         dispatch(
           setCredentials({
             token,
             user: usuarioFinal,
           })
         );
-        navigate(from, { replace: true });
+        const lista = (usuarioFinal.pantallas || []).map((codigo) => String(codigo).toLowerCase());
+        const inicio = lista.includes("dashboard")
+          ? "/"
+          : lista.includes("beneficiarios")
+            ? "/beneficiarios"
+            : from;
+        navigate(inicio, { replace: true });
       } else {
         setErrorMessage("Respuesta inválida del servidor: token no recibido.");
       }

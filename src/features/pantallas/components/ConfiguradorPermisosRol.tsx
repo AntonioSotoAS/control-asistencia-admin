@@ -7,7 +7,6 @@ import {
   Layers,
   Save,
   RotateCcw,
-  CheckCircle2,
   Lock,
   Unlock,
 } from "lucide-react";
@@ -18,6 +17,8 @@ import {
 } from "../services/pantallasApi";
 import type { Pantalla } from "../types/pantalla.types";
 import type { Rol } from "@/features/roles/types/rol.types";
+import { pantallaVisibleParaRol } from "../reglasPantalla";
+import { notify, mensajeDeError } from "@/shared/notify";
 
 interface ConfiguradorPermisosRolProps {
   roles: Rol[];
@@ -31,8 +32,6 @@ export function ConfiguradorPermisosRol({
   const [selectedRolId, setSelectedRolId] = useState<number | null>(null);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [initialIds, setInitialIds] = useState<number[]>([]);
-  const [notification, setNotification] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Seleccionar por defecto el primer rol si no hay uno activo
   useEffect(() => {
@@ -71,12 +70,12 @@ export function ConfiguradorPermisosRol({
 
     if (pantallasData && Array.isArray(pantallasData)) {
       const assigned = pantallasData
-        .filter((p) => Boolean(p.asignada))
+        .filter((p) => Boolean(p.asignada) && pantallaVisibleParaRol(currentRol?.codigo, p))
         .map((p) => p.id);
       setSelectedIds(assigned);
       setInitialIds(assigned);
     }
-  }, [pantallasData, currentRolId]);
+  }, [pantallasData, currentRolId, currentRol?.codigo]);
 
   // Lista definitiva de pantallas a mostrar
   const displayPantallas = useMemo(() => {
@@ -112,14 +111,18 @@ export function ConfiguradorPermisosRol({
     return groups;
   }, [displayPantallas]);
 
-  const toggleScreen = (id: number) => {
+  const puedeMarcar = (pantalla: Pantalla) =>
+    pantallaVisibleParaRol(currentRol?.codigo, pantalla);
+
+  const toggleScreen = (pantalla: Pantalla) => {
+    if (!puedeMarcar(pantalla)) return;
     setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+      prev.includes(pantalla.id) ? prev.filter((item) => item !== pantalla.id) : [...prev, pantalla.id]
     );
   };
 
   const handleSelectAll = () => {
-    setSelectedIds(displayPantallas.map((p) => p.id));
+    setSelectedIds(displayPantallas.filter((p) => puedeMarcar(p)).map((p) => p.id));
   };
 
   const handleDeselectAll = () => {
@@ -132,30 +135,25 @@ export function ConfiguradorPermisosRol({
 
   const handleSave = async () => {
     if (!currentRol) return;
-    setErrorMessage(null);
-    setNotification(null);
 
     try {
+      const pantallaIds = selectedIds.filter((id) => {
+        const pantalla = displayPantallas.find((item) => item.id === id);
+        return pantalla ? pantallaVisibleParaRol(currentRol.codigo, pantalla) : false;
+      });
       await asignarPantallas({
         rolId: currentRol.id,
-        pantalla_ids: selectedIds,
+        pantalla_ids: pantallaIds,
       }).unwrap();
 
-      setInitialIds(selectedIds);
-      setNotification(
-        `¡Permisos actualizados! El rol "${currentRol.nombre}" ahora tiene acceso a ${selectedIds.length} pantallas.`
+      setSelectedIds(pantallaIds);
+      setInitialIds(pantallaIds);
+      notify.success(
+        `¡Permisos actualizados! El rol "${currentRol.nombre}" ahora tiene acceso a ${pantallaIds.length} pantallas.`
       );
 
-      setTimeout(() => {
-        setNotification(null);
-      }, 5000);
     } catch (err: unknown) {
-      const error = err as { data?: { message?: string; mensaje?: string } };
-      setErrorMessage(
-        error?.data?.message ||
-        error?.data?.mensaje ||
-        "No se pudieron guardar los permisos. Verifica la conexión con el servidor."
-      );
+      notify.error(mensajeDeError(err, "No se pudieron guardar los permisos. Verifica la conexión con el servidor."));
     }
   };
 
@@ -183,20 +181,7 @@ export function ConfiguradorPermisosRol({
 
   return (
     <div className="space-y-6">
-      {/* Notificación de éxito o error */}
-      {notification && (
-        <div className="p-4 rounded-tile bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2.5 animate-in fade-in shadow-xs">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{notification}</span>
-        </div>
-      )}
 
-      {errorMessage && (
-        <div className="p-4 rounded-tile bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2.5 animate-in fade-in shadow-xs">
-          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-          <span>{errorMessage}</span>
-        </div>
-      )}
 
       {/* Selector de Roles en Pestañas Superiores */}
       <div className="bg-white p-5 rounded-tile border border-linea/80 shadow-xs space-y-3">
@@ -228,8 +213,6 @@ export function ConfiguradorPermisosRol({
                 type="button"
                 onClick={() => {
                   setSelectedRolId(r.id);
-                  setNotification(null);
-                  setErrorMessage(null);
                 }}
                 className={`px-4 py-2.5 rounded-field text-xs font-bold transition-all cursor-pointer flex items-center gap-2 shrink-0 ${isSelected
                   ? "bg-guinda text-white shadow-xs border border-guinda"
@@ -263,7 +246,7 @@ export function ConfiguradorPermisosRol({
               </Badge>
             </div>
             <p className="text-xs text-olivo">
-              Marca con un check (✅) las pantallas que este rol puede ver en el menú lateral.
+              Marca las pantallas que este rol puede ver. El Dashboard y el resto del menú se activan aquí para beneficiarios, asistentes, jueces y las demás cuentas.
             </p>
           </div>
 
@@ -369,25 +352,30 @@ export function ConfiguradorPermisosRol({
                   {/* Tarjetas interactivas con Check */}
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                     {lista.map((pantalla) => {
-                      const isChecked = selectedIds.includes(pantalla.id);
+                      const permitida = puedeMarcar(pantalla);
+                      const isChecked = permitida && selectedIds.includes(pantalla.id);
 
                       return (
                         <div
                           key={pantalla.id}
-                          onClick={() => toggleScreen(pantalla.id)}
-                          className={`relative p-4 rounded-tile border transition-all duration-150 cursor-pointer select-none flex items-start gap-3.5 ${isChecked
-                            ? "bg-emerald-50/40 border-emerald-300 shadow-2xs hover:bg-emerald-50/70"
-                            : "bg-white border-linea/80 hover:bg-suave/60 hover:border-linea opacity-75 hover:opacity-100"
-                            }`}
+                          onClick={() => toggleScreen(pantalla)}
+                          className={`relative p-4 rounded-tile border transition-all duration-150 select-none flex items-start gap-3.5 ${
+                            !permitida
+                              ? "bg-suave/40 border-linea/70 opacity-70 cursor-not-allowed"
+                              : isChecked
+                              ? "bg-emerald-50/40 border-emerald-300 shadow-2xs hover:bg-emerald-50/70 cursor-pointer"
+                              : "bg-white border-linea/80 hover:bg-suave/60 hover:border-linea opacity-75 hover:opacity-100 cursor-pointer"
+                          }`}
                         >
                           {/* Checkbox visual */}
                           <div className="pt-0.5">
                             <input
                               type="checkbox"
                               checked={isChecked}
-                              onChange={() => toggleScreen(pantalla.id)}
+                              disabled={!permitida}
+                              onChange={() => toggleScreen(pantalla)}
                               onClick={(e) => e.stopPropagation()}
-                              className="w-5 h-5 rounded-md accent-emerald-600 cursor-pointer"
+                              className="w-5 h-5 rounded-md accent-emerald-600 cursor-pointer disabled:cursor-not-allowed"
                             />
                           </div>
 
@@ -397,7 +385,12 @@ export function ConfiguradorPermisosRol({
                               <h5 className="font-bold text-xs text-carbon truncate">
                                 {pantalla.nombre}
                               </h5>
-                              {isChecked ? (
+                              {!permitida ? (
+                                <Badge variant="default" className="text-[10px] py-0 px-1.5 shrink-0 text-olivo/70">
+                                  <Lock className="w-2.5 h-2.5 mr-0.5 inline" />
+                                  No aplica
+                                </Badge>
+                              ) : isChecked ? (
                                 <Badge variant="success" className="text-[10px] py-0 px-1.5 shrink-0">
                                   <Unlock className="w-2.5 h-2.5 mr-0.5 inline" />
                                   Permitido

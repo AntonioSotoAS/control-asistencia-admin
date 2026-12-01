@@ -6,7 +6,10 @@ import {
   X,
   AlertCircle,
   FileCheck,
+  Search,
+  User,
 } from "lucide-react";
+import { useGetBeneficiariosQuery } from "@/features/beneficiarios/services/beneficiariosApi";
 import type {
   RegistrarJustificacionPayload,
   ApiErrorResponse,
@@ -31,6 +34,10 @@ export function JustificacionModal({
 
   const [fecha, setFecha] = useState(today);
   const [motivo, setMotivo] = useState("");
+  const [personaId, setPersonaId] = useState<number | "">("");
+  const [personaNombre, setPersonaNombre] = useState("");
+  const [personaDni, setPersonaDni] = useState("");
+  const [busquedaPersona, setBusquedaPersona] = useState("");
   const [sesionId, setSesionId] = useState<number | "">("");
   const [archivo, setArchivo] = useState<File | null>(null);
 
@@ -41,6 +48,10 @@ export function JustificacionModal({
   const resetForm = () => {
     setFecha(today);
     setMotivo("");
+    setPersonaId("");
+    setPersonaNombre("");
+    setPersonaDni("");
+    setBusquedaPersona("");
     setSesionId("");
     setArchivo(null);
     setErrorMessage(null);
@@ -91,6 +102,11 @@ export function JustificacionModal({
     setErrorMessage(null);
     setFieldErrors({});
 
+    if (personaId === "") {
+      setErrorMessage("Elige al beneficiario de quien registras la justificación.");
+      return;
+    }
+
     if (!fecha) {
       setErrorMessage("La fecha de inasistencia es obligatoria.");
       return;
@@ -105,6 +121,7 @@ export function JustificacionModal({
       const payload: RegistrarJustificacionPayload = {
         fecha,
         motivo: motivo.trim(),
+        persona_id: Number(personaId),
         sesion_id: sesionId !== "" ? Number(sesionId) : null,
         archivo,
       };
@@ -125,6 +142,14 @@ export function JustificacionModal({
     }
   };
 
+  const busqueda = busquedaPersona.trim();
+  const puedeBuscar = busqueda.length >= 2 && personaId === "";
+  const { data: listadoPersonas, isFetching: buscandoPersona } = useGetBeneficiariosQuery(
+    { q: busqueda, limit: 8 },
+    { skip: !isOpen || !puedeBuscar },
+  );
+  const personas = listadoPersonas?.items ?? [];
+
   return (
     <Modal
       isOpen={isOpen}
@@ -132,8 +157,8 @@ export function JustificacionModal({
         resetForm();
         onClose();
       }}
-      title="Registrar Justificación de Inasistencia"
-      description="Registra la causa de ausencia y adjunta el sustento probatorio (médico, judicial o laboral)."
+      title={personaNombre ? `Justificación de ${personaNombre}` : "Registrar justificación"}
+      description="El personal registra la inasistencia de un beneficiario y adjunta el sustento."
       maxWidth="md"
       footer={
         <>
@@ -163,12 +188,12 @@ export function JustificacionModal({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {errorMessage && (
-          <div className="p-3.5 rounded-field bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5 animate-in fade-in">
-            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
+          <div className="p-3.5 rounded-field bg-rose-700 border border-rose-900 text-white text-xs flex items-start gap-2.5 shadow-sm animate-in fade-in">
+            <AlertCircle className="w-4 h-4 shrink-0 text-white mt-0.5" />
             <div className="space-y-1">
               <p className="font-bold">{errorMessage}</p>
               {Object.keys(fieldErrors).length > 0 && (
-                <ul className="list-disc list-inside space-y-0.5 text-[11px] text-rose-700">
+                <ul className="list-disc list-inside space-y-0.5 text-[11px] text-rose-100">
                   {Object.entries(fieldErrors).map(([field, msgs]) => (
                     <li key={field}>
                       <strong>{field}:</strong> {msgs.join(", ")}
@@ -179,6 +204,76 @@ export function JustificacionModal({
             </div>
           </div>
         )}
+
+        <div className="p-3 rounded-field bg-suave/80 border border-linea text-sm space-y-2">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-olivo">Beneficiario</p>
+          {personaId !== "" ? (
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 font-bold text-carbon">
+                  <User className="w-4 h-4 text-guinda shrink-0" />
+                  <span className="truncate">{personaNombre}</span>
+                </div>
+                {personaDni && (
+                  <p className="text-xs text-olivo mt-1">DNI {personaDni}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                className="text-xs font-bold text-guinda shrink-0"
+                onClick={() => {
+                  setPersonaId("");
+                  setPersonaNombre("");
+                  setPersonaDni("");
+                }}
+              >
+                Cambiar
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="relative">
+                <Search className="w-4 h-4 text-olivo/70 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={busquedaPersona}
+                  onChange={(e) => setBusquedaPersona(e.target.value)}
+                  placeholder="Nombre o DNI del beneficiario"
+                  className="w-full text-sm bg-white border border-linea rounded-field pl-9 pr-3 py-2 text-carbon placeholder:text-carbon/40 focus:outline-none focus:border-guinda"
+                  autoFocus
+                />
+              </div>
+              {busqueda.trim().length < 2 ? (
+                <p className="text-xs text-olivo">Escribe al menos 2 caracteres para buscar a la persona.</p>
+              ) : buscandoPersona ? (
+                <p className="text-xs text-olivo">Buscando...</p>
+              ) : personas.length === 0 ? (
+                <p className="text-xs text-olivo">No hay beneficiarios con ese dato.</p>
+              ) : (
+                <ul className="border border-linea rounded-field bg-white divide-y divide-linea max-h-40 overflow-auto">
+                  {personas.map((persona) => (
+                    <li key={persona.id}>
+                      <button
+                        type="button"
+                        className="w-full text-left px-3 py-2 hover:bg-suave"
+                        onClick={() => {
+                          setPersonaId(persona.id);
+                          setPersonaNombre(persona.nombre);
+                          setPersonaDni(persona.dni);
+                          setBusquedaPersona("");
+                          setErrorMessage(null);
+                        }}
+                      >
+                        <span className="block text-sm font-bold text-carbon">{persona.nombre}</span>
+                        <span className="block text-[11px] text-olivo">DNI {persona.dni}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Fecha y Sesión */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

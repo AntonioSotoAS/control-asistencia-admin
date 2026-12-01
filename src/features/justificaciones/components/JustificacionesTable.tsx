@@ -14,14 +14,19 @@ import {
   Loader2,
   AlertCircle,
   Paperclip,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
-import type { Justificacion } from "../types/justificacion.types";
+import type { Justificacion, JustificacionesPaginacion } from "../types/justificacion.types";
 
 interface JustificacionesTableProps {
   justificaciones: Justificacion[];
   isLoading?: boolean;
+  isFetching?: boolean;
   isError?: boolean;
   error?: unknown;
+  paginacion?: JustificacionesPaginacion | null;
+  onPageChange?: (page: number) => void;
   onViewDetail: (item: Justificacion) => void;
   onStatusChange?: (id: number, newStatus: string) => void;
   onRetry?: () => void;
@@ -30,12 +35,51 @@ interface JustificacionesTableProps {
 export function JustificacionesTable({
   justificaciones,
   isLoading,
+  isFetching,
   isError,
   error,
+  paginacion,
+  onPageChange,
   onViewDetail,
   onStatusChange,
   onRetry,
 }: JustificacionesTableProps) {
+  const paginador =
+    paginacion && paginacion.total > 0 ? (
+      <div className="bg-white rounded-tile border border-linea/80 shadow-xs px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-olivo">
+        <div>
+          Mostrando <strong className="text-carbon">{paginacion.from ?? 0}</strong>
+          –<strong className="text-carbon">{paginacion.to ?? 0}</strong> de{" "}
+          <strong className="text-carbon">{paginacion.total}</strong>
+          {" · página "}
+          <strong className="text-carbon">{paginacion.current_page}</strong>
+          {" de "}
+          <strong className="text-carbon">{paginacion.last_page}</strong>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 px-2 text-xs"
+            disabled={paginacion.current_page <= 1 || isFetching}
+            onClick={() => onPageChange?.(Math.max(1, paginacion.current_page - 1))}
+          >
+            <ChevronLeft className="w-4 h-4 mr-1" />
+            Anterior
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 px-2 text-xs"
+            disabled={!paginacion.has_more_pages || isFetching}
+            onClick={() => onPageChange?.(paginacion.current_page + 1)}
+          >
+            Siguiente
+            <ChevronRight className="w-4 h-4 ml-1" />
+          </Button>
+        </div>
+      </div>
+    ) : null;
   if (isLoading) {
     return (
       <div className="bg-white rounded-tile border border-linea p-16 flex flex-col items-center justify-center gap-3 text-olivo">
@@ -59,10 +103,10 @@ export function JustificacionesTable({
     }
 
     return (
-      <div className="bg-white rounded-tile border border-rose-200 p-8 text-center space-y-3">
-        <AlertCircle className="w-10 h-10 text-rose-600 mx-auto" />
-        <h4 className="text-base font-bold text-carbon">Error de Consulta</h4>
-        <p className="text-xs text-rose-700 max-w-md mx-auto">{errorText}</p>
+      <div className="bg-rose-700 rounded-tile border border-rose-900 p-8 text-center space-y-3 text-white shadow-sm">
+        <AlertCircle className="w-10 h-10 text-white mx-auto" />
+        <h4 className="text-base font-bold text-white">Error de Consulta</h4>
+        <p className="text-xs text-rose-100 max-w-md mx-auto">{errorText}</p>
         {onRetry && (
           <Button variant="outline" size="sm" onClick={onRetry} className="mt-2">
             Reintentar Consulta
@@ -112,6 +156,7 @@ export function JustificacionesTable({
   };
 
   return (
+    <div className="space-y-3">
     <Table>
       <TableHeader>
         <TableRow>
@@ -215,5 +260,7 @@ export function JustificacionesTable({
         })}
       </TableBody>
     </Table>
+    {paginador}
+    </div>
   );
 }

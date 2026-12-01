@@ -1,17 +1,82 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Modal, Button } from "@/components/ui";
-import {
-  Printer,
-  CheckCircle2,
-  AlertTriangle,
-  Clock,
-  Building2,
-  Calendar,
-  User,
-  Loader2,
-} from "lucide-react";
+import { Printer, AlertTriangle, Loader2 } from "lucide-react";
 import { useGetHitoAdminByIdQuery } from "../services/hitosApi";
 import type { HitoAdmin } from "../types/hito.types";
+
+/* ------------------------------------------------------------------ */
+/* Datos institucionales (ajustar aquí si cambian)                     */
+/* ------------------------------------------------------------------ */
+const INSTITUCION = {
+  poder: "PODER JUDICIAL DEL PERÚ",
+  corte: "CORTE SUPERIOR DE JUSTICIA DEL SANTA",
+  dependencia: "Módulo Integrado de Justicia de Familia",
+  siglas: "MIF-CSJSA/PJ",
+  sede: "Chimbote",
+  cargoFirmante: "Especialista Responsable del Control de Asistencia",
+};
+
+/* Hoja de estilos única: se usa en la vista previa y en la impresión,
+   de modo que el PDF resultante sea idéntico a lo que se ve en pantalla. */
+const DOC_CSS = `
+  .doc-csj {
+    font-family: "Times New Roman", Times, serif;
+    color: #000;
+    background: #fff;
+    font-size: 11.5pt;
+    line-height: 1.5;
+  }
+  .doc-csj * { box-sizing: border-box; }
+  .doc-csj .enc { text-align: center; padding-bottom: 8px; border-bottom: 2.5px double #000; }
+  .doc-csj .enc-poder { font-size: 10pt; font-weight: bold; letter-spacing: 2px; }
+  .doc-csj .enc-corte { font-size: 13pt; font-weight: bold; letter-spacing: 0.5px; margin-top: 1px; }
+  .doc-csj .enc-dep { font-size: 10.5pt; font-style: italic; margin-top: 1px; }
+  .doc-csj .numero { text-align: right; font-size: 10.5pt; font-weight: bold; margin-top: 18px; }
+  .doc-csj .titulo {
+    text-align: center; font-size: 13pt; font-weight: bold; text-decoration: underline;
+    text-underline-offset: 3px; letter-spacing: 1px; margin: 20px 0 22px;
+  }
+  .doc-csj p { margin: 0 0 12px; text-align: justify; }
+  .doc-csj .sangria { text-indent: 1.25cm; }
+  .doc-csj .hace-constar { font-weight: bold; letter-spacing: 1px; margin: 4px 0 12px; }
+  .doc-csj h3 { font-size: 11pt; font-weight: bold; text-transform: uppercase; margin: 20px 0 6px; }
+  .doc-csj table { width: 100%; border-collapse: collapse; font-size: 10pt; margin-bottom: 6px; }
+  .doc-csj th, .doc-csj td { border: 1px solid #000; padding: 4px 7px; vertical-align: top; }
+  .doc-csj th { background: #e9e9e9; font-weight: bold; text-align: center; font-size: 9.5pt; text-transform: uppercase; }
+  .doc-csj .t-datos td.lbl { width: 36%; font-weight: bold; background: #f3f3f3; }
+  .doc-csj .c { text-align: center; }
+  .doc-csj .mono { font-family: "Courier New", Courier, monospace; }
+  .doc-csj tfoot td { font-weight: bold; background: #f3f3f3; }
+  .doc-csj .nota { font-size: 10pt; font-style: italic; }
+  .doc-csj .lugar-fecha { text-align: right; margin-top: 22px; }
+  .doc-csj .firma { width: 280px; margin: 80px auto 0; text-align: center; page-break-inside: avoid; }
+  .doc-csj .firma-linea { border-top: 1px solid #000; padding-top: 4px; font-size: 10.5pt; font-weight: bold; }
+  .doc-csj .firma-cargo { font-size: 9.5pt; line-height: 1.35; }
+  .doc-csj .pie {
+    margin-top: 40px; padding-top: 6px; border-top: 1px solid #000;
+    font-size: 8pt; text-align: center; line-height: 1.35;
+  }
+`;
+
+const MESES = [
+  "enero", "febrero", "marzo", "abril", "mayo", "junio",
+  "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+];
+
+/** "2026-03-05T..." -> "05/03/2026" (sin desfase de zona horaria). */
+function fechaCorta(valor?: string | null): string {
+  if (!valor) return "—";
+  const [y, m, d] = valor.split("T")[0].split("-");
+  return y && m && d ? `${d}/${m}/${y}` : valor;
+}
+
+/** "2026-03-05" -> "05 de marzo de 2026". */
+function fechaLarga(valor?: string | null): string {
+  if (!valor) return "—";
+  const [y, m, d] = valor.split("T")[0].split("-").map(Number);
+  if (!y || !m || !d) return valor;
+  return `${String(d).padStart(2, "0")} de ${MESES[m - 1]} de ${y}`;
+}
 
 interface ReporteHitoModalProps {
   isOpen: boolean;
@@ -27,6 +92,7 @@ export function ReporteHitoModal({
   hitoFallback,
 }: ReporteHitoModalProps) {
   const printAreaRef = useRef<HTMLDivElement>(null);
+  const [printing, setPrinting] = useState(false);
 
   const { data: hitoQuery, isLoading } = useGetHitoAdminByIdQuery(hitoId!, {
     skip: !isOpen || !hitoId,
@@ -39,258 +105,123 @@ export function ReporteHitoModal({
   const sesiones = hito?.sesiones || [];
   const total = hito?.sesiones_totales || hito?.sesiones_count || sesiones.length || 0;
   const asistidas = hito?.sesiones_completadas || hito?.asistencias_count || 0;
-  const faltas = Math.max(0, total - asistidas);
-  const porcentaje = hito?.porcentaje_avance ?? (total > 0 ? Math.round((asistidas / total) * 100) : 0);
+  const programadas = sesiones.filter((s) => !s.asistio && s.programada).length;
+  const faltas = Math.max(0, total - asistidas - programadas);
+  const porcentaje =
+    hito?.porcentaje_avance ?? (total > 0 ? Math.round((asistidas / total) * 100) : 0);
   const isCumplido = porcentaje >= 100;
   const isValida = hito?.revision === "valida";
+  const isObservada = hito?.revision === "observada";
 
+  const hoy = new Date();
+  const anio = hoy.getFullYear();
+  const hoyIso = `${anio}-${String(hoy.getMonth() + 1).padStart(2, "0")}-${String(hoy.getDate()).padStart(2, "0")}`;
   const fechaEmision = new Intl.DateTimeFormat("es-PE", {
-    dateStyle: "long",
+    dateStyle: "short",
     timeStyle: "short",
-  }).format(new Date());
+  }).format(hoy);
 
-  const correlativo = `REP-${hito?.id || "00"}-${persona?.dni || "00000000"}-${new Date().getFullYear()}`;
+  const numeroConstancia = `CONSTANCIA N.° ${String(hito?.id ?? 0).padStart(5, "0")}-${anio}-${INSTITUCION.siglas}`;
+  const correlativo = `REP-${hito?.id || "00"}-${persona?.dni || "00000000"}-${anio}`;
 
+  const nombre = (persona?.nombre || "—").toUpperCase();
+  const nombreHito = hito?.nombre || `Hito N.° ${hito?.id ?? "—"}`;
+
+  const situacion = isCumplido && isValida
+    ? "habiendo CUMPLIDO la totalidad de las sesiones requeridas, cumplimiento que ha sido verificado y declarado VÁLIDO por este Módulo"
+    : isCumplido && isObservada
+      ? "habiendo completado las sesiones requeridas; no obstante, el registro se encuentra OBSERVADO y pendiente de subsanación"
+      : isCumplido
+        ? "habiendo completado las sesiones requeridas, encontrándose el registro pendiente de revisión y validación por este Módulo"
+        : "encontrándose el cumplimiento del hito EN CURSO a la fecha de emisión de la presente";
+
+  /**
+   * Imprime mediante un iframe oculto (no una ventana emergente).
+   * La ventana emergente comparte el hilo de la app y, si no se cerraba,
+   * dejaba la página congelada tras el diálogo de impresión.
+   */
   const handlePrint = () => {
-    if (!printAreaRef.current) return;
+    if (!printAreaRef.current || printing) return;
+    setPrinting(true);
 
-    const printWindow = window.open("", "_blank", "width=850,height=1000");
-    if (!printWindow) {
-      window.print();
-      return;
-    }
+    // Si quedó un iframe de una impresión anterior, se elimina.
+    document.getElementById("print-frame-constancia")?.remove();
 
-    const contentHtml = printAreaRef.current.innerHTML;
+    const iframe = document.createElement("iframe");
+    iframe.id = "print-frame-constancia";
+    iframe.setAttribute("aria-hidden", "true");
+    Object.assign(iframe.style, {
+      position: "fixed",
+      right: "0",
+      bottom: "0",
+      width: "0",
+      height: "0",
+      border: "0",
+      opacity: "0",
+      pointerEvents: "none",
+    });
 
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html lang="es">
-      <head>
-        <meta charset="UTF-8">
-        <title>Constancia_Cumplimiento_Hito_${persona?.dni || "beneficiario"}</title>
-        <style>
-          @page {
-            size: A4 portrait;
-            margin: 14mm 16mm 14mm 16mm;
-          }
-          * {
-            box-sizing: border-box;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-          }
-          body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            color: #1a1a1a;
-            background: #ffffff;
-            margin: 0;
-            padding: 0;
-            font-size: 10.5pt;
-            line-height: 1.45;
-          }
-          .print-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            border-bottom: 2px solid #562599;
-            padding-bottom: 12px;
-            margin-bottom: 16px;
-          }
-          .print-logo {
-            font-size: 20pt;
-            font-weight: 900;
-            color: #562599;
-            letter-spacing: -0.5px;
-          }
-          .print-sublogo {
-            font-size: 8pt;
-            color: #555555;
-            text-transform: uppercase;
-            font-weight: 600;
-            letter-spacing: 0.5px;
-          }
-          .print-meta {
-            text-align: right;
-            font-size: 8.5pt;
-            color: #4b5563;
-          }
-          .print-title-box {
-            text-align: center;
-            background: #f7f5fa;
-            border: 1px solid #e5dcf4;
-            padding: 10px;
-            border-radius: 6px;
-            margin-bottom: 16px;
-          }
-          .print-title {
-            font-size: 13pt;
-            font-weight: 800;
-            color: #562599;
-            margin: 0;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-          }
-          .print-subtitle {
-            font-size: 8.5pt;
-            color: #4b5563;
-            margin-top: 3px;
-          }
-          .section-title {
-            font-size: 10pt;
-            font-weight: 700;
-            color: #562599;
-            border-bottom: 1px solid #e5e7eb;
-            padding-bottom: 4px;
-            margin-top: 14px;
-            margin-bottom: 8px;
-            text-transform: uppercase;
-            letter-spacing: 0.3px;
-          }
-          .grid-2 {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 8px 16px;
-            font-size: 9.5pt;
-          }
-          .grid-3 {
-            display: grid;
-            grid-template-columns: 1fr 1fr 1fr;
-            gap: 8px 12px;
-            font-size: 9.5pt;
-          }
-          .info-item {
-            display: flex;
-            flex-direction: column;
-          }
-          .info-label {
-            font-size: 7.5pt;
-            color: #6b7280;
-            text-transform: uppercase;
-            font-weight: 600;
-          }
-          .info-value {
-            font-size: 9.5pt;
-            font-weight: 600;
-            color: #111827;
-          }
-          .badge-box {
-            display: inline-block;
-            padding: 4px 10px;
-            border-radius: 4px;
-            font-size: 8.5pt;
-            font-weight: 700;
-            text-transform: uppercase;
-          }
-          .badge-success {
-            background-color: #ecfdf5;
-            color: #047857;
-            border: 1px solid #a7f3d0;
-          }
-          .badge-purple {
-            background-color: #f3e8ff;
-            color: #562599;
-            border: 1px solid #d8b4fe;
-          }
-          .badge-warning {
-            background-color: #fffbeb;
-            color: #b45309;
-            border: 1px solid #fde68a;
-          }
-          table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 8px;
-            margin-bottom: 12px;
-            font-size: 9pt;
-          }
-          th {
-            background-color: #f9fafb;
-            color: #374151;
-            font-weight: 700;
-            text-align: left;
-            padding: 6px 8px;
-            border: 1px solid #e5e7eb;
-            font-size: 8pt;
-            text-transform: uppercase;
-          }
-          td {
-            padding: 6px 8px;
-            border: 1px solid #e5e7eb;
-            color: #1f2937;
-          }
-          tr:nth-child(even) {
-            background-color: #fafafa;
-          }
-          .dictamen-box {
-            background-color: #faf9fc;
-            border-left: 4px solid #562599;
-            padding: 10px 12px;
-            margin-top: 14px;
-            margin-bottom: 24px;
-            font-size: 9pt;
-            color: #374151;
-            line-height: 1.5;
-            border-radius: 0 4px 4px 0;
-          }
-          .signatures-container {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 40px;
-            margin-top: 45px;
-            page-break-inside: avoid;
-          }
-          .signature-box {
-            text-align: center;
-            padding-top: 8px;
-            border-top: 1px dashed #6b7280;
-          }
-          .signature-name {
-            font-size: 9.5pt;
-            font-weight: 700;
-            color: #111827;
-            margin-top: 4px;
-          }
-          .signature-role {
-            font-size: 8pt;
-            color: #6b7280;
-            text-transform: uppercase;
-          }
-          .print-footer {
-            margin-top: 25px;
-            padding-top: 10px;
-            border-top: 1px solid #e5e7eb;
-            text-align: center;
-            font-size: 7.5pt;
-            color: #9ca3af;
-          }
-        </style>
-      </head>
-      <body>
-        ${contentHtml}
-        <script>
-          window.onload = function() {
-            window.focus();
-            window.print();
-            window.onafterprint = function() { window.close(); };
-          };
-        </script>
-      </body>
-      </html>
-    `);
+    let limpiado = false;
+    const limpiar = () => {
+      if (limpiado) return;
+      limpiado = true;
+      setTimeout(() => iframe.remove(), 500);
+      setPrinting(false);
+    };
 
-    printWindow.document.close();
+    iframe.onload = () => {
+      const win = iframe.contentWindow;
+      if (!win) {
+        limpiar();
+        return;
+      }
+      win.addEventListener("afterprint", limpiar, { once: true });
+      // Esperar a que el navegador termine de maquetar antes de abrir el diálogo.
+      setTimeout(() => {
+        try {
+          win.focus();
+          win.print();
+        } catch (error) {
+          console.error("[Constancia] Error al imprimir:", error);
+        } finally {
+          // Respaldo por si el navegador no emite afterprint (en Chrome print()
+          // bloquea hasta cerrar el diálogo; en Firefox no, por eso el margen amplio).
+          setTimeout(limpiar, 60000);
+        }
+      }, 150);
+    };
+
+    iframe.srcdoc = `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Constancia_Cumplimiento_Hito_${persona?.dni || "beneficiario"}</title>
+  <style>
+    @page { size: A4 portrait; margin: 25mm 25mm 20mm 30mm; }
+    * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    html, body { margin: 0; padding: 0; background: #fff; }
+    ${DOC_CSS}
+  </style>
+</head>
+<body>
+  <div class="doc-csj">${printAreaRef.current.innerHTML}</div>
+</body>
+</html>`;
+
+    document.body.appendChild(iframe);
   };
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Reporte Oficial de Cumplimiento de Hito"
-      description="Visualización previa del documento formal para presentación judicial y archivo."
+      title="Constancia de Cumplimiento de Hito"
+      description="Vista previa del documento oficial para su impresión, firma y archivo en el expediente."
       maxWidth="xl"
       footer={
         <div className="flex items-center justify-between w-full">
           <div className="text-xs text-ink-secondary">
-            Folio: <span className="font-mono font-semibold">{correlativo}</span>
+            Ref.: <span className="font-mono font-semibold">{correlativo}</span>
           </div>
 
           <div className="flex items-center gap-2">
@@ -301,10 +232,17 @@ export function ReporteHitoModal({
               variant="primary"
               size="sm"
               onClick={handlePrint}
-              leftIcon={<Printer className="w-4 h-4 text-white" />}
-              className="bg-[#562599] hover:bg-[#471e7f] text-white font-bold shadow-xs"
+              disabled={!hito || printing}
+              leftIcon={
+                printing ? (
+                  <Loader2 className="w-4 h-4 text-white animate-spin" />
+                ) : (
+                  <Printer className="w-4 h-4 text-white" />
+                )
+              }
+              className="bg-[#0c2340] hover:bg-[#08182c] text-white font-bold shadow-xs"
             >
-              Imprimir / Guardar PDF
+              {printing ? "Preparando..." : "Imprimir / Guardar PDF"}
             </Button>
           </div>
         </div>
@@ -312,258 +250,140 @@ export function ReporteHitoModal({
     >
       {isLoading ? (
         <div className="py-20 flex flex-col items-center justify-center gap-3 text-ink-secondary">
-          <Loader2 className="w-8 h-8 animate-spin text-[#562599]" />
-          <p className="text-xs font-semibold">Generando reporte del hito desde la base de datos...</p>
+          <Loader2 className="w-8 h-8 animate-spin text-[#0c2340]" />
+          <p className="text-xs font-semibold">Generando la constancia...</p>
         </div>
       ) : !hito ? (
         <div className="py-16 text-center text-ink-secondary">
-          <AlertTriangle className="w-10 h-10 text-amber-600 mx-auto mb-2" />
+          <AlertTriangle className="w-10 h-10 text-[#7f1d1d] mx-auto mb-2" />
           <p className="text-sm font-bold text-ink-primary">No se pudo cargar la información del hito.</p>
         </div>
       ) : (
-        <div className="max-h-[70vh] overflow-y-auto px-1 sm:px-4 py-2">
-          {/* Hoja de papel A4 estilizada */}
+        <div className="max-h-[70vh] overflow-y-auto bg-[#e5e5e5] px-1 sm:px-4 py-4 rounded">
+          <style>{DOC_CSS}</style>
+
+          {/* Hoja A4 */}
           <div
-            ref={printAreaRef}
-            className="bg-white border border-border-soft rounded-lg p-6 sm:p-10 shadow-md text-ink-primary"
-            style={{ minHeight: "297mm", maxWidth: "210mm", margin: "0 auto" }}
+            className="doc-csj shadow-md"
+            style={{ width: "210mm", maxWidth: "100%", minHeight: "297mm", margin: "0 auto", padding: "25mm 25mm 20mm 30mm" }}
           >
-            {/* Encabezado Institucional */}
-            <div className="print-header flex items-center justify-between border-b-2 border-[#562599] pb-4 mb-5">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-[#562599] text-white flex items-center justify-center font-black text-lg">
-                  Σ
-                </div>
-                <div>
-                  <div className="print-logo text-xl font-black text-[#562599] tracking-tight">
-                    SIGMA-T
-                  </div>
-                  <div className="print-sublogo text-[10px] text-ink-secondary uppercase font-bold tracking-wider">
-                    Corte Superior de Justicia • Módulo de Familia
-                  </div>
-                </div>
+            <div ref={printAreaRef}>
+              {/* Encabezado */}
+              <div className="enc">
+                <div className="enc-poder">{INSTITUCION.poder}</div>
+                <div className="enc-corte">{INSTITUCION.corte}</div>
+                <div className="enc-dep">{INSTITUCION.dependencia}</div>
               </div>
 
-              <div className="print-meta text-right text-xs text-ink-secondary">
-                <div className="font-semibold text-ink-primary">Constancia de Cumplimiento</div>
-                <div>Folio: <span className="font-mono font-bold text-[#562599]">{correlativo}</span></div>
-                <div className="text-[10px] text-ink-tertiary">Emisión: {fechaEmision}</div>
-              </div>
-            </div>
+              <div className="numero">{numeroConstancia}</div>
 
-            {/* Banner de Título */}
-            <div className="print-title-box text-center bg-[#562599]/5 border border-[#562599]/20 p-3.5 rounded-lg mb-6">
-              <h2 className="print-title text-base sm:text-lg font-black text-[#562599] uppercase tracking-wide">
-                CONSTANCIA DE ASISTENCIA Y CUMPLIMIENTO DE HITO
-              </h2>
-              <p className="print-subtitle text-xs text-ink-secondary mt-1">
-                Documento de verificación emitido por el Sistema Integrado de Control de Asistencias
+              <div className="titulo">CONSTANCIA DE CUMPLIMIENTO DE ASISTENCIA</div>
+
+              <p className="sangria">
+                El que suscribe, {INSTITUCION.cargoFirmante} del {INSTITUCION.dependencia} de la{" "}
+                {INSTITUCION.corte.replace("CORTE SUPERIOR DE JUSTICIA", "Corte Superior de Justicia")}, en mérito a
+                los registros que obran en el Sistema de Control de Asistencia SIGMA-T:
               </p>
-            </div>
 
-            {/* Bloque 1: Datos del Beneficiario */}
-            <h3 className="section-title text-xs font-bold text-[#562599] border-b border-border-soft pb-1 mb-3 uppercase tracking-wider flex items-center gap-1.5">
-              <User className="w-3.5 h-3.5 text-[#562599]" />
-              <span>1. Identificación del Beneficiario / Supervisado</span>
-            </h3>
-            <div className="grid-2 grid grid-cols-2 gap-y-2.5 gap-x-4 text-xs mb-5 bg-surface-muted/40 p-3.5 rounded-lg border border-border-soft">
-              <div className="info-item">
-                <span className="info-label text-[10px] text-ink-secondary font-bold uppercase">Apellidos y Nombres:</span>
-                <span className="info-value font-bold text-ink-primary text-sm">{persona?.nombre || "—"}</span>
-              </div>
-              <div className="info-item">
-                <span className="info-label text-[10px] text-ink-secondary font-bold uppercase">D.N.I. / Documento:</span>
-                <span className="info-value font-mono font-bold text-ink-primary text-sm">{persona?.dni || "—"}</span>
-              </div>
-              <div className="info-item">
-                <span className="info-label text-[10px] text-ink-secondary font-bold uppercase">N° Expediente Judicial:</span>
-                <span className="info-value font-mono font-semibold text-ink-primary">{persona?.expediente || "Sin expediente asignado"}</span>
-              </div>
-              <div className="info-item">
-                <span className="info-label text-[10px] text-ink-secondary font-bold uppercase">Juzgado de Origen:</span>
-                <span className="info-value font-semibold text-ink-primary">{persona?.juzgado || "Juzgado de Familia"}</span>
-              </div>
-              <div className="info-item">
-                <span className="info-label text-[10px] text-ink-secondary font-bold uppercase">Teléfono de Contacto:</span>
-                <span className="info-value text-ink-primary">{persona?.telefono || "—"}</span>
-              </div>
-              <div className="info-item">
-                <span className="info-label text-[10px] text-ink-secondary font-bold uppercase">Estado de Seguimiento:</span>
-                <span className="info-value capitalize font-semibold text-emerald-800">{persona?.seguimiento || "En Proceso Activo"}</span>
-              </div>
-            </div>
+              <div className="hace-constar">HACE CONSTAR:</div>
 
-            {/* Bloque 2: Datos del Hito y Resumen de Asistencias */}
-            <h3 className="section-title text-xs font-bold text-[#562599] border-b border-border-soft pb-1 mb-3 uppercase tracking-wider flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5 text-[#562599]" />
-              <span>2. Resumen Ejecutivo del Hito Evaluado</span>
-            </h3>
-            <div className="grid-3 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs mb-5">
-              <div className="p-3 rounded-lg bg-surface-muted/40 border border-border-soft">
-                <span className="info-label text-[10px] text-ink-secondary font-bold uppercase block">Hito Procesal:</span>
-                <span className="info-value font-bold text-ink-primary text-sm block mt-0.5">
-                  {hito.nombre || `Hito #${hito.id}`}
-                </span>
-                <span className="text-[11px] text-ink-secondary mt-1 block">
-                  Fecha Límite: {hito.fecha ? hito.fecha.split("T")[0] : "—"}
-                </span>
-              </div>
+              <p className="sangria">
+                Que, don(ña) <b>{nombre}</b>, identificado(a) con D.N.I. N.° <b>{persona?.dni || "—"}</b>,
+                parte en el Expediente N.° <b>{persona?.expediente || "—"}</b>, tramitado ante el{" "}
+                <b>{persona?.juzgado || "Juzgado de Familia"}</b>, registra la asistencia a{" "}
+                <b>{asistidas} de {total}</b> sesiones programadas correspondientes al hito «{nombreHito}»
+                {hito.fecha ? <>, con fecha límite al {fechaLarga(hito.fecha)}</> : null}, lo que representa un
+                avance del <b>{porcentaje} %</b>, {situacion}.
+              </p>
 
-              <div className="p-3 rounded-lg bg-surface-muted/40 border border-border-soft">
-                <span className="info-label text-[10px] text-ink-secondary font-bold uppercase block">Balance de Sesiones:</span>
-                <div className="mt-1 space-y-0.5 text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-ink-secondary">Requeridas:</span>
-                    <span className="font-bold">{total}</span>
-                  </div>
-                  <div className="flex justify-between text-emerald-800 font-bold">
-                    <span>Asistidas:</span>
-                    <span>{asistidas}</span>
-                  </div>
-                  <div className="flex justify-between text-rose-700">
-                    <span>Inasistencias:</span>
-                    <span className="font-bold">{faltas}</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-3 rounded-lg bg-[#562599]/5 border border-[#562599]/20 flex flex-col justify-center items-center text-center">
-                <span className="text-[10px] text-ink-secondary font-bold uppercase">Cumplimiento Global</span>
-                <div className="text-2xl font-black text-[#562599] my-0.5">
-                  {porcentaje}%
-                </div>
-                <div className="mt-1">
-                  {isCumplido && isValida ? (
-                    <span className="badge-box badge-success text-[10px] px-2 py-0.5 rounded font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                      ✓ Cumplido y Válido
-                    </span>
-                  ) : isCumplido ? (
-                    <span className="badge-box badge-purple text-[10px] px-2 py-0.5 rounded font-extrabold bg-purple-100 text-[#562599] border border-purple-300">
-                      100% Asistido
-                    </span>
-                  ) : (
-                    <span className="badge-box badge-warning text-[10px] px-2 py-0.5 rounded font-extrabold bg-amber-100 text-amber-800 border border-amber-300">
-                      En Proceso ({porcentaje}%)
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Bloque 3: Detalle de Sesiones */}
-            <h3 className="section-title text-xs font-bold text-[#562599] border-b border-border-soft pb-1 mb-2 uppercase tracking-wider flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-[#562599]" />
-                3. Cronograma y Marcación de Sesiones
-              </span>
-              <span className="text-[10px] text-ink-secondary font-normal lowercase">
-                ({sesiones.length} sesión(es) registradas)
-              </span>
-            </h3>
-
-            {sesiones.length === 0 ? (
-              <div className="p-4 text-center text-xs text-ink-secondary bg-surface-muted/30 border border-border-soft rounded-lg mb-4">
-                No existen fechas de sesiones agendadas para este hito.
-              </div>
-            ) : (
-              <table className="w-full border-collapse text-xs mb-5">
-                <thead>
-                  <tr className="bg-surface-muted/80 text-ink-primary font-bold text-[10px] uppercase border-b border-border-soft">
-                    <th className="p-2 border border-border-soft text-center w-12">N°</th>
-                    <th className="p-2 border border-border-soft">Fecha</th>
-                    <th className="p-2 border border-border-soft">Modalidad</th>
-                    <th className="p-2 border border-border-soft text-center">Condición</th>
-                    <th className="p-2 border border-border-soft">Observaciones / Registro</th>
-                  </tr>
-                </thead>
+              {/* I. Datos */}
+              <h3>I. Datos del proceso</h3>
+              <table className="t-datos">
                 <tbody>
-                  {sesiones.map((s, idx) => {
-                    const asistio = Boolean(s.asistio);
-                    const cleanDate = s.fecha ? s.fecha.split("T")[0] : "—";
-                    return (
-                      <tr key={s.id || idx} className="border-b border-border-soft">
-                        <td className="p-2 border border-border-soft text-center font-bold font-mono">
-                          {s.numero || idx + 1}
-                        </td>
-                        <td className="p-2 border border-border-soft font-medium">
-                          {cleanDate}
-                        </td>
-                        <td className="p-2 border border-border-soft capitalize text-ink-secondary">
-                          {s.tipo || "Presencial"}
-                        </td>
-                        <td className="p-2 border border-border-soft text-center">
-                          {asistio ? (
-                            <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                              Asistió
-                            </span>
-                          ) : s.programada ? (
-                            <span className="inline-flex items-center gap-1 text-ink-secondary bg-surface-muted px-2 py-0.5 rounded text-[11px]">
-                              <Clock className="w-3 h-3" />
-                              Programada
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded text-[11px]">
-                              <AlertTriangle className="w-3 h-3 text-rose-600" />
-                              Inasistencia
-                            </span>
-                          )}
-                        </td>
-                        <td className="p-2 border border-border-soft text-ink-secondary text-[11px]">
-                          {s.notas || s.observacion || (asistio ? "Asistencia confirmada en sistema" : "—")}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  <tr><td className="lbl">Apellidos y nombres</td><td>{nombre}</td></tr>
+                  <tr><td className="lbl">Documento de identidad</td><td className="mono">D.N.I. N.° {persona?.dni || "—"}</td></tr>
+                  <tr><td className="lbl">Expediente judicial</td><td className="mono">{persona?.expediente || "No registrado"}</td></tr>
+                  <tr><td className="lbl">Órgano jurisdiccional</td><td>{persona?.juzgado || "Juzgado de Familia"}</td></tr>
+                  <tr><td className="lbl">Hito evaluado</td><td>{nombreHito}</td></tr>
+                  <tr><td className="lbl">Fecha límite del hito</td><td>{fechaCorta(hito.fecha)}</td></tr>
                 </tbody>
               </table>
-            )}
 
-            {/* Bloque 4: Dictamen Institucional */}
-            <div className="dictamen-box bg-purple-50/50 border-l-4 border-[#562599] p-3.5 rounded-r-lg mb-6 text-xs text-ink-primary leading-relaxed">
-              <strong className="text-[#562599] block mb-1 uppercase text-[10px] tracking-wider">
-                Dictamen Institucional de Control de Asistencia:
-              </strong>
-              Se hace constar formalmente que el/la ciudadano(a){" "}
-              <strong>{persona?.nombre || "EL BENEFICIARIO"}</strong>, identificado(a) con DNI N°{" "}
-              <strong>{persona?.dni || "—"}</strong>, registra a la fecha un nivel de cumplimiento del{" "}
-              <strong>{porcentaje}%</strong> ({asistidas} de {total} sesiones requeridas) respecto a las obligaciones fijadas
-              en el hito judicial de referencia, conforme a las constancias electrónicas que obran en la plataforma SIGMA-T.
-            </div>
+              {/* II. Sesiones */}
+              <h3>II. Registro de asistencia a sesiones</h3>
+              {sesiones.length === 0 ? (
+                <p className="nota">No se registran sesiones programadas para el presente hito.</p>
+              ) : (
+                <table>
+                  <thead>
+                    <tr>
+                      <th style={{ width: "8%" }}>N.°</th>
+                      <th style={{ width: "17%" }}>Fecha</th>
+                      <th style={{ width: "17%" }}>Modalidad</th>
+                      <th style={{ width: "18%" }}>Asistencia</th>
+                      <th>Observaciones</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sesiones.map((s, idx) => {
+                      const condicion = s.asistio ? "ASISTIÓ" : s.programada ? "PROGRAMADA" : "NO ASISTIÓ";
+                      const tipo = s.tipo ? s.tipo.charAt(0).toUpperCase() + s.tipo.slice(1) : "Presencial";
+                      return (
+                        <tr key={s.id || idx}>
+                          <td className="c">{String(s.numero || idx + 1).padStart(2, "0")}</td>
+                          <td className="c">{fechaCorta(s.fecha)}</td>
+                          <td className="c">{tipo}</td>
+                          <td className="c"><b>{condicion}</b></td>
+                          <td>{s.notas || s.observacion || "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td colSpan={5}>
+                        Requeridas: {total} &nbsp;|&nbsp; Asistidas: {asistidas} &nbsp;|&nbsp; Inasistencias: {faltas}
+                        {programadas > 0 ? <> &nbsp;|&nbsp; Por realizar: {programadas}</> : null}
+                        &nbsp;|&nbsp; Avance: {porcentaje} %
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              )}
 
-            {/* Bloque 5: Firmas y Sellos */}
-            <div className="signatures-container grid grid-cols-2 gap-8 pt-8 mt-8 border-t border-dashed border-border-soft">
-              <div className="signature-box text-center">
-                <div className="h-14 flex items-end justify-center">
-                  <div className="w-48 border-b border-ink-secondary/60"></div>
-                </div>
-                <div className="signature-name text-xs font-bold text-ink-primary mt-2">
-                  {persona?.nombre || "Firma del Beneficiario"}
-                </div>
-                <div className="signature-role text-[10px] text-ink-secondary uppercase">
-                  DNI: {persona?.dni || "__________________"}
-                </div>
-                <div className="text-[10px] text-ink-tertiary">Beneficiario / Supervisado</div>
+              {hito.observacion_revision ? (
+                <>
+                  <h3>III. Observaciones de la revisión</h3>
+                  <p>{hito.observacion_revision}</p>
+                </>
+              ) : null}
+
+              <p className="sangria" style={{ marginTop: 18 }}>
+                Se expide la presente constancia a solicitud de la parte interesada, para los fines que estime
+                pertinentes.
+              </p>
+
+              <div className="lugar-fecha">
+                {INSTITUCION.sede}, {fechaLarga(hoyIso)}.
               </div>
 
-              <div className="signature-box text-center">
-                <div className="h-14 flex items-end justify-center">
-                  <div className="w-48 border-b border-ink-secondary/60"></div>
+              {/* Firma */}
+              <div className="firma">
+                <div className="firma-linea">{INSTITUCION.cargoFirmante}</div>
+                <div className="firma-cargo">
+                  {INSTITUCION.dependencia}
+                  <br />
+                  Corte Superior de Justicia del Santa
                 </div>
-                <div className="signature-name text-xs font-bold text-ink-primary mt-2">
-                  Especialista / Supervisor Legal
-                </div>
-                <div className="signature-role text-[10px] text-ink-secondary uppercase">
-                  Módulo Integrado de Familia
-                </div>
-                <div className="text-[10px] text-ink-tertiary">Poder Judicial • Control SIGMA-T</div>
               </div>
-            </div>
 
-            {/* Pie de página oficial */}
-            <div className="print-footer text-center text-[10px] text-ink-tertiary border-t border-border-soft pt-4 mt-8">
-              Documento emitido electrónicamente por el Sistema SIGMA-T. La autenticidad e integridad de la presente constancia
-              puede ser cotejada a través del expediente judicial y el registro biométrico de asistencias.
+              {/* Pie */}
+              <div className="pie">
+                Documento generado mediante el Sistema de Control de Asistencia SIGMA-T · Ref. {correlativo} · Emitido
+                el {fechaEmision}.
+                <br />
+                Carece de validez sin la firma y el sello del funcionario responsable.
+              </div>
             </div>
           </div>
         </div>
@@ -571,4 +391,3 @@ export function ReporteHitoModal({
     </Modal>
   );
 }
-

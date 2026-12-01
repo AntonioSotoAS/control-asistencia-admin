@@ -8,7 +8,6 @@ import { Button, Card } from "@/components/ui";
 import {
   Search,
   RefreshCw,
-  CheckCircle2,
   CalendarPlus,
   Clock,
   ShieldCheck,
@@ -30,6 +29,7 @@ import type {
   RevisarFechasHitoPayload,
   ListarHitosAdminParams,
 } from "../types/hito.types";
+import { notify } from "@/shared/notify";
 
 export function HitosPage() {
   const [searchTerm, setSearchTerm] = useState("");
@@ -55,13 +55,9 @@ export function HitosPage() {
   const [selectedHitoForReporte, setSelectedHitoForReporte] =
     useState<HitoAdmin | null>(null);
 
-  const [notification, setNotification] = useState<string | null>(null);
 
   const showNotification = (msg: string) => {
-    setNotification(msg);
-    setTimeout(() => {
-      setNotification(null);
-    }, 4500);
+    notify.success(msg);
   };
 
   // Parámetros exactos según la documentación de Swagger: GET /api/admin/hitos
@@ -147,7 +143,7 @@ export function HitosPage() {
       }).unwrap();
       setSelectedBeneficiaries([]);
       showNotification(
-        `Fechas del hito #${selectedHitoForAgendar.id} actualizadas exitosamente (PUT /api/hitos/${selectedHitoForAgendar.id}/fechas).`
+        `Fechas del hito #${selectedHitoForAgendar.id} actualizadas exitosamente.`
       );
       return;
     }
@@ -174,7 +170,7 @@ export function HitosPage() {
     showNotification(
       `Fechas de sesiones registradas exitosamente para ${
         listToSend.length > 1 ? `${listToSend.length} beneficiarios` : "el beneficiario"
-      } (POST /api/hitos/fechas).`
+      }.`
     );
   };
 
@@ -182,26 +178,19 @@ export function HitosPage() {
     await editarFechas({ id, fechas }).unwrap();
     setSelectedBeneficiaries([]);
     showNotification(
-      `Fechas del hito #${id} actualizadas exitosamente (PUT /api/hitos/${id}/fechas).`
+      `Fechas del hito #${id} actualizadas exitosamente.`
     );
   };
 
   const handleSaveRevisarHito = async (payload: RevisarFechasHitoPayload) => {
     await revisarFechas(payload).unwrap();
     showNotification(
-      "Dictamen de revisión guardado satisfactoriamente (PUT /api/hitos/{id}/revision)."
+      "Dictamen de revisión guardado satisfactoriamente."
     );
   };
 
   return (
     <div className="space-y-6">
-      {/* Toast Notificación */}
-      {notification && (
-        <div className="p-4 rounded-tile bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2.5 animate-in fade-in shadow-xs">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{notification}</span>
-        </div>
-      )}
 
       {/* Cabecera Principal del Dashboard Admin */}
       <div className="bg-white p-5 rounded-tile border border-linea/80 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
@@ -416,7 +405,7 @@ export function HitosPage() {
         />
       </div>
 
-      {/* Modal Detalle Específico del Hito (GET /api/admin/hitos/{id}) */}
+      {/* Modal Detalle Específico del Hito */}
       <DetalleHitoAdminModal
         isOpen={Boolean(selectedHitoDetailId)}
         onClose={() => setSelectedHitoDetailId(null)}

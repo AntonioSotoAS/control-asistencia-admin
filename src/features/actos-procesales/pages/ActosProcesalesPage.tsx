@@ -5,7 +5,6 @@ import { Button } from "@/components/ui";
 import {
   Scale,
   RefreshCw,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   UserPlus,
@@ -14,6 +13,7 @@ import {
 import { useDebounce } from "@/shared/hooks/useDebounce";
 import { useGetActosProcesalesQuery } from "../services/actosProcesalesApi";
 import type { ActoProcesal } from "../types/actoProcesal.types";
+import { notify } from "@/shared/notify";
 
 export function ActosProcesalesPage() {
   const [page, setPage] = useState(1);
@@ -21,6 +21,7 @@ export function ActosProcesalesPage() {
   const [docId, setDocId] = useState("");
   const [expediente, setExpediente] = useState("");
   const [soloSinDni, setSoloSinDni] = useState(false);
+  const [tipoParte, setTipoParte] = useState<"" | "VIC" | "AGE">("");
   const [fechaDesde, setFechaDesde] = useState("");
   const [fechaHasta, setFechaHasta] = useState("");
 
@@ -31,7 +32,6 @@ export function ActosProcesalesPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedActo, setSelectedActo] = useState<ActoProcesal | null>(null);
   const [selectedDocId, setSelectedDocId] = useState<string | undefined>(undefined);
-  const [notification, setNotification] = useState<string | null>(null);
 
   // Fallback si la fecha desde y fecha hasta coinciden, o solo se indica una fecha
   const fallbackSingleDate =
@@ -47,6 +47,7 @@ export function ActosProcesalesPage() {
     x_doc_id: debouncedDocId.trim() || undefined,
     expediente: debouncedExpediente.trim() || undefined,
     sin_dni: soloSinDni || undefined,
+    l_tipo_parte: tipoParte || undefined,
     fecha_inicio: fechaDesde || undefined,
     fecha_fin: fechaHasta || undefined,
     desde: fechaDesde || undefined,
@@ -58,10 +59,7 @@ export function ActosProcesalesPage() {
   const pagination = data?.pagination;
 
   const showNotification = (msg: string) => {
-    setNotification(msg);
-    setTimeout(() => {
-      setNotification(null);
-    }, 4500);
+    notify.success(msg);
   };
 
   const handleOpenRegistrar = (targetActo?: ActoProcesal) => {
@@ -74,24 +72,18 @@ export function ActosProcesalesPage() {
     setDocId("");
     setExpediente("");
     setSoloSinDni(false);
+    setTipoParte("");
     setFechaDesde("");
     setFechaHasta("");
     setPage(1);
   };
 
   const hasActiveFilters = Boolean(
-    docId || expediente || soloSinDni || fechaDesde || fechaHasta
+    docId || expediente || soloSinDni || tipoParte || fechaDesde || fechaHasta
   );
 
   return (
     <div className="space-y-6">
-      {/* Toast Notificación */}
-      {notification && (
-        <div className="p-4 rounded-tile bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2.5 animate-in fade-in shadow-xs">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{notification}</span>
-        </div>
-      )}
 
       {/* Cabecera y Barra de Filtros */}
       <div className="bg-white p-5 rounded-tile border border-linea/80 shadow-xs space-y-4">
@@ -135,7 +127,7 @@ export function ActosProcesalesPage() {
         {/* Filtros de consulta */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 pt-2 border-t border-linea/60 text-xs items-end">
           {/* Documento DNI */}
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-2">
             <label className="text-[11px] font-bold text-olivo uppercase block mb-1">
               Documento (DNI)
             </label>
@@ -181,7 +173,7 @@ export function ActosProcesalesPage() {
           </div>
 
           {/* Expediente */}
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-2">
             <label className="text-[11px] font-bold text-olivo uppercase block mb-1">
               Expediente
             </label>
@@ -212,6 +204,28 @@ export function ActosProcesalesPage() {
             </div>
             <span className="text-[10px] text-olivo/80 block mt-1.5">
               Ej: 06256-2026, 05544...
+            </span>
+          </div>
+
+          {/* Tipo de parte */}
+          <div className="lg:col-span-2">
+            <label className="text-[11px] font-bold text-olivo uppercase block mb-1">
+              Tipo de parte
+            </label>
+            <select
+              value={tipoParte}
+              onChange={(e) => {
+                setTipoParte(e.target.value as "" | "VIC" | "AGE");
+                setPage(1);
+              }}
+              className="w-full text-xs font-semibold bg-suave/60 border border-linea rounded-field px-3 py-2 text-carbon focus:outline-none focus:border-guinda focus:bg-white transition cursor-pointer"
+            >
+              <option value="">Todos</option>
+              <option value="VIC">VIC</option>
+              <option value="AGE">AGE</option>
+            </select>
+            <span className="text-[10px] text-olivo/80 block mt-1.5">
+              Víctima o agresor
             </span>
           </div>
 
