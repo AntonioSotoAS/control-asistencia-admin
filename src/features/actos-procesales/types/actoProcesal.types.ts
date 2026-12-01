@@ -22,6 +22,7 @@ export interface ListarActosProcesalesParams {
   expediente?: string;
   x_doc_id?: string;
   sin_dni?: boolean;
+  l_tipo_parte?: "VIC" | "AGE";
   fecha_inicio?: string;
   fecha_fin?: string;
   desde?: string;
