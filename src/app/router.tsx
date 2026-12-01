@@ -4,8 +4,6 @@ import { LoginPage } from "@/features/auth/pages/LoginPage";
 import { DashboardPage } from "@/features/dashboard/pages/DashboardPage";
 import { BeneficiariosPage } from "@/features/beneficiarios/pages/BeneficiariosPage";
 import { HitosPage } from "@/features/hitos/pages/HitosPage";
-import { AsistenciasPage } from "@/features/asistencias/pages/AsistenciasPage";
-import { JustificacionesPage } from "@/features/justificaciones/pages/JustificacionesPage";
 // Reportes eliminado según requerimiento
 // import { ReportesPage } from "@/features/reportes/pages/ReportesPage";
 import { CuentasAccesoPage } from "@/features/usuarios";
@@ -26,8 +24,8 @@ export function AppRouter() {
         <Route path="beneficiarios" element={<BeneficiariosPage />} />
         <Route path="hitos" element={<HitosPage />} />
         <Route path="admin/hitos" element={<HitosPage />} />
-        <Route path="asistencias" element={<AsistenciasPage />} />
-        <Route path="justificaciones" element={<JustificacionesPage />} />
+        <Route path="asistencias" element={<Navigate to="/beneficiarios?seccion=asistencias" replace />} />
+        <Route path="justificaciones" element={<Navigate to="/beneficiarios?seccion=justificaciones" replace />} />
         {/* <Route path="reportes" element={<ReportesPage />} /> */}
         <Route path="expedientes" element={<ActosProcesalesPage />} />
         <Route path="actos-procesales" element={<ActosProcesalesPage />} />

@@ -12,6 +12,7 @@ export const store = configureStore({
     getDefaultMiddleware().concat(baseApi.middleware),
 });
 
+// Habilita refetchOnFocus / refetchOnReconnect de RTK Query.
 setupListeners(store.dispatch);
 
 export type RootState = ReturnType<typeof store.getState>;

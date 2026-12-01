@@ -3,90 +3,90 @@
    Autor: Antonio Soto
    ========================================================================== */
 
-const CACHE_NAME = 'sigma-t-cache-v1';
+// Subir la versión borra la caché anterior (incluida la de v1, que crecía sin límite).
+const CACHE_NAME = 'sigma-t-cache-v2';
+const MAX_ENTRADAS = 60;
 
 // Recursos esenciales para la concha de la aplicación (App Shell)
 const STATIC_ASSETS = [
-  '/',
   '/index.html',
   '/manifest.webmanifest',
   '/manifest.json',
   '/logo/sigma-lOGO-192.png',
   '/logo/SIGMA-Logo-512.png',
-  '/logo/sigma-lOGO-192.ico',
-  '/logo/SIGMA-Logo-512.ico'
 ];
 
-// Instalación: Precarga de la App Shell y activación inmediata
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS);
-    }).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(STATIC_ASSETS))
+      .then(() => self.skipWaiting())
   );
 });
 
-// Activación: Limpieza de versiones obsoletas de caché y reclamar clientes
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((name) => {
-          if (name !== CACHE_NAME) {
-            return caches.delete(name);
-          }
-        })
-      );
-    }).then(() => self.clients.claim())
+    caches.keys()
+      .then((names) => Promise.all(names.filter((n) => n !== CACHE_NAME).map((n) => caches.delete(n))))
+      .then(() => self.clients.claim())
   );
 });
 
-// Estrategia de peticiones (Fetch)
+/** Mantiene la caché acotada eliminando las entradas más antiguas. */
+async function recortarCache(cache) {
+  const keys = await cache.keys();
+  for (let i = 0; i < keys.length - MAX_ENTRADAS; i++) {
+    await cache.delete(keys[i]);
+  }
+}
+
+async function guardar(request, response) {
+  const cache = await caches.open(CACHE_NAME);
+  await cache.put(request, response);
+  await recortarCache(cache);
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
+  if (request.method !== 'GET') return;
+
   const url = new URL(request.url);
 
-  // 1. Peticiones a la API REST (locales o remotas): No interceptar en SW para que el navegador las envíe directamente
-  if (
-    url.pathname.startsWith('/api') ||
-    url.hostname.includes('cortedelsanta.com') ||
-    url.hostname.includes('127.0.0.1') ||
-    url.port === '9000'
-  ) {
+  // Solo recursos del propio origen; la API y terceros van directo a la red.
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api')) return;
+
+  // Navegación SPA: siempre red (datos y versión frescos); sin conexión, index.html cacheado.
+  if (request.mode === 'navigate') {
+    event.respondWith(fetch(request).catch(() => caches.match('/index.html')));
     return;
   }
 
-  // 2. Navegación HTML (SPA React Router): Network-First con fallback a /index.html
-  if (request.mode === 'navigate') {
+  // Bundles con hash de Vite (/assets/*): inmutables -> cache-first.
+  if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
-      fetch(request).catch(() => {
-        return caches.match('/index.html');
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request).then((res) => {
+          if (res.ok && res.type === 'basic') {
+            event.waitUntil(guardar(request, res.clone()));
+          }
+          return res;
+        });
       })
     );
     return;
   }
 
-  // 3. Recursos estáticos (JS, CSS, imágenes, fuentes): Stale-While-Revalidate
+  // Resto de estáticos (logos, manifest): red primero, caché como respaldo.
   event.respondWith(
-    caches.match(request).then((cachedResponse) => {
-      const fetchPromise = fetch(request)
-        .then((networkResponse) => {
-          if (
-            networkResponse &&
-            networkResponse.status === 200 &&
-            networkResponse.type === 'basic' &&
-            request.method === 'GET'
-          ) {
-            const responseToCache = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, responseToCache);
-            });
-          }
-          return networkResponse;
-        })
-        .catch(() => cachedResponse);
-
-      return cachedResponse || fetchPromise;
-    })
+    fetch(request)
+      .then((res) => {
+        if (res.ok && res.type === 'basic' && STATIC_ASSETS.includes(url.pathname)) {
+          event.waitUntil(guardar(request, res.clone()));
+        }
+        return res;
+      })
+      .catch(() => caches.match(request))
   );
 });
