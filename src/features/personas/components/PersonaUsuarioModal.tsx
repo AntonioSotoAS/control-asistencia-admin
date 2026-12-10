@@ -15,7 +15,13 @@ import {
   useCrearPersonaMutation,
   useActualizarPersonaMutation,
 } from "../services/personasApi";
-import { useCrearUsuarioMutation } from "@/features/usuarios/services/usuariosApi";
+import {
+  useActualizarUsuarioMutation,
+  useCrearUsuarioMutation,
+} from "@/features/usuarios/services/usuariosApi";
+import { useAppSelector } from "@/app/hooks";
+import { esSuperadmin } from "@/features/auth/puedeGestionar";
+import type { RolUsuario } from "@/features/usuarios/types/usuario.types";
 import type { ActualizarPersonaPayload, Persona } from "../types/persona.types";
 import type {
   ActoProcesal,
@@ -42,6 +48,10 @@ export function PersonaUsuarioModal({
   onSuccess,
 }: PersonaUsuarioModalProps) {
   const isEditing = Boolean(personaToEdit);
+  // El superadmin también ve la cuenta al editar: puede cambiar rol, estado, usuario y clave.
+  const esSuper = esSuperadmin(useAppSelector((state) => state.auth.user));
+  const cuentaExistente = isEditing ? personaToEdit?.usuario ?? null : null;
+  const editarCuenta = esSuper && Boolean(cuentaExistente);
 
   // Paso 1: Documento
   const [dni, setDni] = useState("");
@@ -81,8 +91,10 @@ export function PersonaUsuarioModal({
   const [crearPersona, { isLoading: isCreatingPersona }] = useCrearPersonaMutation();
   const [actualizarPersona, { isLoading: isUpdatingPersona }] = useActualizarPersonaMutation();
   const [crearUsuario, { isLoading: isCreatingUsuario }] = useCrearUsuarioMutation();
+  const [actualizarUsuario, { isLoading: isUpdatingUsuario }] = useActualizarUsuarioMutation();
 
-  const isSubmitting = isCreatingPersona || isUpdatingPersona || isCreatingUsuario;
+  const isSubmitting = isCreatingPersona || isUpdatingPersona || isCreatingUsuario || isUpdatingUsuario;
+  const mostrarCuenta = crearCuenta || editarCuenta;
 
   useEffect(() => {
     setErrorMessage(null);
@@ -90,6 +102,8 @@ export function PersonaUsuarioModal({
     setFieldErrors({});
     setCasosEncontrados([]);
     setPersonaExistente(null);
+    // La contraseña vuelve a ocultarse en cada apertura (alta o edición).
+    setShowPassword(false);
 
     if (personaToEdit) {
       setDni(personaToEdit.dni || "");
@@ -110,6 +124,11 @@ export function PersonaUsuarioModal({
       setTelefono(personaToEdit.telefono || "");
       setSeguimiento(personaToEdit.seguimiento || "sin_seguimiento");
       setCrearCuenta(false);
+      setPassword("");
+      const cuenta = personaToEdit.usuario;
+      setIdentificador(cuenta?.identificador || (personaToEdit.dni || "").replace(/\D/g, "").slice(0, 8));
+      setRol(cuenta?.rol || "beneficiario");
+      setCuentaActiva(cuenta ? cuenta.estado === "activo" : true);
     } else if (initialActo) {
       const actoDocClean = (initialActo.x_doc_id || "").replace(/\D/g, "").slice(0, 8);
       setDni(actoDocClean);
@@ -263,6 +282,17 @@ export function PersonaUsuarioModal({
       .filter(Boolean)
       .join(" ");
 
+    if (editarCuenta) {
+      if (!identificador.trim()) {
+        setErrorMessage("El identificador de acceso es requerido.");
+        return;
+      }
+      if (password && password.length < 8) {
+        setErrorMessage("La nueva contraseña debe tener al menos 8 caracteres.");
+        return;
+      }
+    }
+
     if (crearCuenta) {
       if (!identificador.trim()) {
         setErrorMessage("El identificador de acceso es requerido.");
@@ -288,6 +318,27 @@ export function PersonaUsuarioModal({
           seguimiento: seguimiento !== "sin_seguimiento" ? seguimiento : undefined,
         };
         await actualizarPersona(payload).unwrap();
+
+        if (editarCuenta && cuentaExistente) {
+          // Solo superadmin: rol, estado, usuario y, si se escribió, la nueva clave.
+          await actualizarUsuario({
+            id: cuentaExistente.id,
+            persona_id: personaToEdit.id,
+            identificador: identificador.trim(),
+            rol,
+            estado: cuentaActiva ? "activo" : "inactivo",
+            ...(password ? { password } : {}),
+          }).unwrap();
+        } else if (crearCuenta && !cuentaExistente) {
+          await crearUsuario({
+            persona_id: personaToEdit.id,
+            identificador: identificador.trim(),
+            password: password.trim(),
+            rol: (soloBeneficiario ? "beneficiario" : rol) as RolUsuario,
+            estado: cuentaActiva ? "activo" : "inactivo",
+          }).unwrap();
+        }
+
         onSuccess?.(`Datos de ${nombreCompleto} actualizados exitosamente.`);
         onClose();
       } else {
@@ -606,7 +657,7 @@ export function PersonaUsuarioModal({
               <span>Cuenta de acceso</span>
             </label>
 
-            {!isEditing && (
+            {(!isEditing || (esSuper && !cuentaExistente)) && (
               <label className="flex items-center gap-2 text-xs font-bold text-ink-primary cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -619,7 +670,7 @@ export function PersonaUsuarioModal({
             )}
           </div>
 
-          {crearCuenta && (
+          {mostrarCuenta && (
             <div className="p-3.5 rounded-xl bg-purple-50/40 border border-purple-200/80 space-y-3 animate-in fade-in">
               <div className="space-y-1.5">
                 <label className="text-[11px] font-bold text-ink-secondary uppercase">
@@ -629,22 +680,23 @@ export function PersonaUsuarioModal({
                   value={identificador}
                   onChange={(e) => setIdentificador(e.target.value)}
                   placeholder="Ej: 42916753"
-                  required={crearCuenta}
+                  required={mostrarCuenta}
                   className="font-mono text-xs"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label className="text-[11px] font-bold text-ink-secondary uppercase">
-                  Contraseña de Acceso *
+                  {editarCuenta ? "Nueva contraseña (opcional)" : "Contraseña de Acceso *"}
                 </label>
                 <div className="relative">
                   <Input
                     type={showPassword ? "text" : "password"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Mínimo 6 caracteres"
+                    placeholder={editarCuenta ? "Dejar en blanco para no cambiarla" : "Mínimo 8 caracteres"}
                     required={crearCuenta}
+                    autoComplete="new-password"
                     className="pr-10 text-xs"
                   />
                   <button
@@ -657,7 +709,7 @@ export function PersonaUsuarioModal({
                 </div>
               </div>
 
-              {soloBeneficiario ? (
+              {soloBeneficiario && !editarCuenta ? (
                 <p className="text-[11px] font-semibold text-ink-secondary">
                   La cuenta queda con el rol de beneficiario.
                 </p>
