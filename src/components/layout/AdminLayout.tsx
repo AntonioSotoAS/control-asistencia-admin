@@ -1,50 +1,30 @@
-import { useState, useEffect } from "react";
-import { Outlet, useNavigate, useLocation } from "react-router";
+import { useState } from "react";
+import { Navigate, Outlet, useLocation } from "react-router";
 import { AppSidebar } from "./AppSidebar";
 import { AppHeader } from "./AppHeader";
 import { useAppSelector } from "@/app/hooks";
+import { codigosPantallas, pantallaPrincipal, rutaPermitida } from "@/features/auth/rutasAcceso";
 
 export function AdminLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const navigate = useNavigate();
   const location = useLocation();
   const token = useAppSelector((state) => state.auth.token);
   const user = useAppSelector((state) => state.auth.user);
 
-  useEffect(() => {
-    // If not authenticated, redirect to login
-    const savedToken = sessionStorage.getItem("token") || token;
-    if (!savedToken) {
-      navigate("/login", { replace: true, state: { from: location } });
-      return;
+  // Sin sesión no se pinta nada del panel: se reemplaza la entrada del historial
+  // por /login, así "Atrás" o "Adelante" nunca muestran una pantalla protegida.
+  if (!token) {
+    return <Navigate to="/login" replace state={{ from: location }} />;
+  }
+
+  // Pantalla no asignada al usuario: se le envía a su pantalla principal.
+  const codigos = codigosPantallas(user);
+  if (user && codigos.length > 0 && !rutaPermitida(location.pathname, codigos)) {
+    const destino = pantallaPrincipal(codigos);
+    if (destino && destino !== location.pathname) {
+      return <Navigate to={destino} replace />;
     }
-
-    const codigos = (user?.pantallas || []).map((codigo) => String(codigo).toLowerCase());
-    if (!user || codigos.length === 0) return;
-
-    const tiene = (...alias: string[]) => alias.some((codigo) => codigos.includes(codigo));
-    const path = location.pathname;
-    const permitido =
-      (path === "/" && tiene("dashboard")) ||
-      (path.startsWith("/beneficiarios") && tiene("beneficiarios")) ||
-      (path.startsWith("/hitos") && tiene("hitos")) ||
-      ((path.startsWith("/expedientes") || path.startsWith("/actos-procesales")) &&
-        tiene("expedientes", "expediente", "actos-procesales", "actos_procesales", "actosprocesales")) ||
-      ((path.startsWith("/cuentas") || path.startsWith("/usuarios") || path.startsWith("/personas") || path.startsWith("/cuentas-acceso")) &&
-        tiene("usuarios", "cuentas", "cuentas-acceso", "cuentas_acceso", "personas")) ||
-      (path.startsWith("/roles") && tiene("roles")) ||
-      (path.startsWith("/pantallas") && tiene("pantallas")) ||
-      (path.startsWith("/faqs") && tiene("faqs")) ||
-      (path.startsWith("/asistencias") && tiene("asistencias", "beneficiarios")) ||
-      (path.startsWith("/justificaciones") && tiene("justificaciones", "beneficiarios"));
-
-    if (permitido) return;
-
-    const destino = tiene("dashboard") ? "/" : tiene("beneficiarios") ? "/beneficiarios" : "";
-    if (destino && destino !== path) {
-      navigate(destino, { replace: true });
-    }
-  }, [token, user, navigate, location]);
+  }
 
   return (
     <div className="flex h-dvh overflow-hidden bg-suave text-carbon">
