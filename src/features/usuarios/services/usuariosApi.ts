@@ -92,6 +92,15 @@ export const usuariosApi = baseApi.injectEndpoints({
       },
     }),
 
+    /** Solo cambia la clave. Asistente y juez pueden usarla con cuentas de beneficiarios. */
+    cambiarContrasenaUsuario: builder.mutation<Usuario, { id: number; password: string }>({
+      query: ({ id, password }) => ({
+        url: `/usuarios/${id}/password`,
+        method: "PUT",
+        body: { password },
+      }),
+    }),
+
     eliminarUsuario: builder.mutation<{ message?: string }, number>({
       query: (id) => ({
         url: `/usuarios/${id}`,
@@ -145,6 +154,7 @@ export const {
   useGetUsuarioByIdQuery,
   useCrearUsuarioMutation,
   useActualizarUsuarioMutation,
+  useCambiarContrasenaUsuarioMutation,
   useEliminarUsuarioMutation,
   useGestionBeneficiariosMutation,
 } = usuariosApi;
