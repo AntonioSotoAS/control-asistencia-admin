@@ -102,6 +102,8 @@ export function PersonaUsuarioModal({
     setFieldErrors({});
     setCasosEncontrados([]);
     setPersonaExistente(null);
+    // La contraseña vuelve a ocultarse en cada apertura (alta o edición).
+    setShowPassword(false);
 
     if (personaToEdit) {
       setDni(personaToEdit.dni || "");
@@ -123,7 +125,6 @@ export function PersonaUsuarioModal({
       setSeguimiento(personaToEdit.seguimiento || "sin_seguimiento");
       setCrearCuenta(false);
       setPassword("");
-      setShowPassword(false);
       const cuenta = personaToEdit.usuario;
       setIdentificador(cuenta?.identificador || (personaToEdit.dni || "").replace(/\D/g, "").slice(0, 8));
       setRol(cuenta?.rol || "beneficiario");
