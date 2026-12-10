@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate, useLocation } from "react-router";
+import { Navigate, useNavigate, useLocation } from "react-router";
 import { Lock, User, Eye, EyeOff, AlertCircle, Loader2 } from "lucide-react";
 import { useLoginMutation } from "../services/authApi";
-import { useAppDispatch } from "@/app/hooks";
+import { useAppDispatch, useAppSelector } from "@/app/hooks";
+import { rutaInicio } from "../rutasAcceso";
 import { setCredentials } from "../services/authSlice";
 import { baseApi } from "@/shared/services/baseApi";
 import type { UserProfile } from "../types/auth.types";
@@ -18,7 +19,11 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const from = (location.state as { from?: { pathname: string } })?.from?.pathname || "/";
+  const token = useAppSelector((state) => state.auth.token);
+  const user = useAppSelector((state) => state.auth.user);
+
+  const desde = (location.state as { from?: { pathname: string; search?: string } } | null)?.from;
+  const from = desde ? `${desde.pathname}${desde.search ?? ""}` : "/";
 
   useEffect(() => {
     const expiredMsg = sessionStorage.getItem("session_expired_msg");
@@ -76,13 +81,7 @@ export function LoginPage() {
             user: usuarioFinal,
           })
         );
-        const lista = (usuarioFinal.pantallas || []).map((codigo) => String(codigo).toLowerCase());
-        const inicio = lista.includes("dashboard")
-          ? "/"
-          : lista.includes("beneficiarios")
-            ? "/beneficiarios"
-            : from;
-        navigate(inicio, { replace: true });
+        navigate(rutaInicio(usuarioFinal, from), { replace: true });
       } else {
         setErrorMessage("Respuesta inválida del servidor: token no recibido.");
       }
@@ -101,6 +100,12 @@ export function LoginPage() {
       setErrorMessage(message);
     }
   };
+
+  // Con la sesión abierta, /login no se muestra (p. ej. al pulsar "Atrás" tras
+  // iniciar sesión): se reemplaza por la pantalla principal del usuario.
+  if (token) {
+    return <Navigate to={rutaInicio(user, from)} replace />;
+  }
 
   return (
     <div className="min-h-screen h-screen flex flex-col lg:flex-row overflow-hidden bg-white selection:bg-[#562599] selection:text-white">

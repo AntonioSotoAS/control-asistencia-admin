@@ -1,6 +1,11 @@
-import { driver, type Driver, type DriveStep } from "driver.js";
-import "driver.js/dist/driver.css";
-import "./tutorial.css";
+import type { Driver, DriveStep } from "driver.js";
+import {
+  crearTour,
+  marca as t,
+  marcarTutorialVisto as marcarVisto,
+  primeraMarca,
+  tutorialYaVisto as yaVisto,
+} from "@/shared/tutorial/tour";
 
 /**
  * Tutorial animado (driver.js) de la pantalla de Beneficiarios para asistentes.
@@ -13,9 +18,8 @@ import "./tutorial.css";
 
 export type SeccionTour = "padron" | "sesiones" | "asistencias" | "justificaciones";
 
-export const TUTORIAL_VISTO_KEY = "sigma-t:tutorial-beneficiarios:v1";
-
-const t = (id: string) => `[data-tour="${id}"]`;
+// v2: incluye la validación de cumplimiento en Sesiones.
+export const TUTORIAL_VISTO_KEY = "sigma-t:tutorial-beneficiarios:v2";
 
 const PASOS: DriveStep[] = [
   {
@@ -43,7 +47,7 @@ const PASOS: DriveStep[] = [
     popover: {
       title: "Las cuatro etapas del flujo",
       description:
-        "<b>Padrón → Sesiones → Asistencias → Justificaciones</b>. El tutorial recorrerá cada pestaña en ese orden.",
+        "<b>Padrón → Sesiones → Asistencias → Justificaciones</b>. El tutorial recorrerá cada pestaña en ese orden.<br><br>Si llega desde el <b>panel de cumplimiento</b> haciendo clic en una persona, esta queda seleccionada en las cuatro pestañas. Use <b>Ver todos</b> para volver al padrón completo.",
       side: "bottom",
       align: "start",
     },
@@ -111,6 +115,17 @@ const PASOS: DriveStep[] = [
         "Con <b>Registrar</b> o <b>Editar</b> indique cuántas sesiones tendrá (de 1 a 30). Con <b>Ver fechas</b> programe el día de cada sesión.<br><br>Las sesiones solo pueden eliminarse si aún no tienen asistencias registradas.",
       side: "top",
       align: "start",
+    },
+  },
+  {
+    element: primeraMarca("sesiones-validar", "sesiones-tabla"),
+    data: { seccion: "sesiones" },
+    popover: {
+      title: "Validar el cumplimiento",
+      description:
+        "Cuando el beneficiario asistió a todas sus sesiones aparece <b>Cumplió · por validar</b> y el botón <b>Validar</b>. Ahí decide si:<br>• <b>Cumplió</b>: se da por validado su cumplimiento.<br>• <b>Necesita más sesiones</b>: se le asignan sesiones adicionales con un motivo y se abren sus fechas para programarlas.",
+      side: "left",
+      align: "center",
     },
   },
   {
@@ -241,24 +256,8 @@ export function crearTutorialBeneficiarios({ seccionActual, cambiarSeccion, onFi
   };
 
   // `irA` solo se invoca desde los botones, cuando `tour` ya está creado.
-  const tour: Driver = driver({
+  const tour: Driver = crearTour({
     steps: PASOS,
-    animate: true,
-    smoothScroll: true,
-    showProgress: true,
-    progressText: "{{current}} de {{total}}",
-    nextBtnText: "Siguiente →",
-    prevBtnText: "← Anterior",
-    doneBtnText: "Finalizar",
-    closeBtnLabel: "Cerrar tutorial",
-    popoverClass: "sigma-tour",
-    overlayOpacity: 0.62,
-    stagePadding: 6,
-    stageRadius: 10,
-    allowClose: true,
-    disableActiveInteraction: true,
-    waitForElement: 3000,
-    skipMissingElement: false,
     onNextClick: () => irA((tour.getActiveIndex() ?? -1) + 1),
     onPrevClick: () => irA((tour.getActiveIndex() ?? 1) - 1),
     onDestroyed: () => onFin?.(),
@@ -279,18 +278,5 @@ export function iniciarTutorialBeneficiarios(opciones: OpcionesTour): Driver {
   return tour;
 }
 
-export function tutorialYaVisto(): boolean {
-  try {
-    return localStorage.getItem(TUTORIAL_VISTO_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-export function marcarTutorialVisto(): void {
-  try {
-    localStorage.setItem(TUTORIAL_VISTO_KEY, "1");
-  } catch {
-    // Sin almacenamiento disponible: el tutorial podrá volver a mostrarse.
-  }
-}
+export const tutorialYaVisto = () => yaVisto(TUTORIAL_VISTO_KEY);
+export const marcarTutorialVisto = () => marcarVisto(TUTORIAL_VISTO_KEY);

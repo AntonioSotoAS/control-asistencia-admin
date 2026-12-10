@@ -1,11 +1,11 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useDeferredValue } from "react";
 import { useSearchParams } from "react-router";
 import { useAppSelector } from "@/app/hooks";
 import { esSuperadmin } from "@/features/auth/puedeGestionar";
-import { UsuariosTable } from "../components/UsuariosTable";
+import { UsuariosTable, tieneRolDefinido, type ClaveOrdenUsuario } from "../components/UsuariosTable";
 import { UsuarioModal } from "../components/UsuarioModal";
 import { EliminarUsuarioModal } from "../components/EliminarUsuarioModal";
-import { PersonasTable } from "@/features/personas/components/PersonasTable";
+import { PersonasTable, type ClaveOrdenPersona } from "@/features/personas/components/PersonasTable";
 import { EliminarPersonaModal } from "@/features/personas/components/EliminarPersonaModal";
 import { PersonaUsuarioModal } from "@/features/personas/components/PersonaUsuarioModal";
 import { Button } from "@/components/ui";
@@ -18,7 +18,8 @@ import {
   Filter,
 } from "lucide-react";
 import { cn } from "@/shared/utils/cn";
-import { useDebounce } from "@/shared/hooks/useDebounce";
+import { useTablaCliente, normalizarTexto } from "@/shared/hooks/useTablaCliente";
+import { Paginador } from "@/shared/components/TablaControles";
 import {
   useGetUsuariosQuery,
   useCrearUsuarioMutation,
@@ -41,6 +42,45 @@ import { notify, mensajeDeError } from "@/shared/notify";
 interface CuentasAccesoPageProps {
   defaultTab?: "cuentas" | "personas";
 }
+
+type RolFiltro = "TODOS" | "beneficiario" | "asistente" | "admin" | "juez";
+
+/** Agrupa variantes del rol: admin / administrador / superadmin → "admin". */
+function grupoRol(rol: unknown): string {
+  const r = String(rol ?? "").trim().toLowerCase();
+  if (r === "admin" || r === "administrador" || r === "superadmin") return "admin";
+  return r;
+}
+
+// Definiciones estáticas (fuera del componente: no se recrean en cada render).
+const VALORES_ORDEN_USUARIO: Record<ClaveOrdenUsuario, (u: Usuario) => string | number | null | undefined> = {
+  id: (u) => u.id,
+  identificador: (u) => u.identificador,
+  persona: (u) => u.persona?.nombre || u.nombre,
+  rol: (u) => (tieneRolDefinido(u) ? String(u.rol) : null),
+  estado: (u) => u.estado,
+  creado: (u) => (u.created_at ? new Date(u.created_at).getTime() : null),
+};
+
+const VALORES_ORDEN_PERSONA: Record<ClaveOrdenPersona, (p: Persona) => string | number | null | undefined> = {
+  id: (p) => p.id,
+  dni: (p) => p.dni,
+  nombre: (p) => p.nombre,
+  expediente: (p) => p.expediente,
+  seguimiento: (p) => p.seguimiento,
+};
+
+/** Orden por defecto: cuentas sin rol asignado primero, para atenderlas. */
+const ordenSinRolPrimero = (a: Usuario, b: Usuario) =>
+  Number(tieneRolDefinido(a)) - Number(tieneRolDefinido(b));
+
+const ROLES_FILTRO: { id: RolFiltro; label: string }[] = [
+  { id: "TODOS", label: "Todos" },
+  { id: "beneficiario", label: "Beneficiario" },
+  { id: "asistente", label: "Asistente" },
+  { id: "admin", label: "Admin" },
+  { id: "juez", label: "Juez" },
+];
 
 export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageProps) {
   const authUser = useAppSelector((state) => state.auth.user);
@@ -68,81 +108,123 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
   };
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [rolFilter, setRolFilter] = useState<string>("TODOS");
-  const debouncedQuery = useDebounce(searchQuery, 400);
+  const [rolFilter, setRolFilter] = useState<RolFiltro>("TODOS");
+  // La búsqueda filtra en memoria: el input responde al instante y el
+  // filtrado se hace con prioridad baja mientras se escribe.
+  const busqueda = normalizarTexto(useDeferredValue(searchQuery));
 
   // Notificaciones Toast
   const showNotification = (msg: string) => {
     notify.success(msg);
   };
 
-  const queryArg = {
-    q: debouncedQuery || undefined,
-    rol: rolFilter !== "TODOS" ? rolFilter : undefined,
-  };
-
-  // Consultas RTK Query
+  // Consultas RTK Query: se pide la lista completa una sola vez; buscar o
+  // cambiar de rol ya no genera una petición al servidor por cada cambio.
   const {
-    data: usuarios = [],
+    data: usuariosData,
     isLoading: isLoadingUsuarios,
     isFetching: isFetchingUsuarios,
     isError: isErrorUsuarios,
     error: errorUsuarios,
     refetch: refetchUsuarios,
-  } = useGetUsuariosQuery(queryArg, { skip: activeTab !== "cuentas" });
+  } = useGetUsuariosQuery(undefined, { skip: activeTab !== "cuentas" });
 
   const {
-    data: personas = [],
+    data: personasData,
     isLoading: isLoadingPersonas,
     isFetching: isFetchingPersonas,
     isError: isErrorPersonas,
     error: errorPersonas,
     refetch: refetchPersonas,
-  } = useGetPersonasQuery(queryArg, { skip: activeTab !== "personas" });
+  } = useGetPersonasQuery(undefined, { skip: activeTab !== "personas" });
 
-  // Conteo de usuarios por rol para las insignias
+  // Índices de búsqueda: texto normalizado y grupo de rol, calculados una vez
+  // por respuesta del servidor (no en cada tecla).
+  const indiceUsuarios = useMemo(
+    () =>
+      (usuariosData ?? []).map((u) => ({
+        item: u,
+        rol: grupoRol(u.rol),
+        texto: normalizarTexto(
+          [u.identificador, u.nombre, u.correo, u.persona?.nombre, u.persona?.dni, u.persona?.expediente, u.rol].join(" "),
+        ),
+      })),
+    [usuariosData],
+  );
+
+  const indicePersonas = useMemo(
+    () =>
+      (personasData ?? []).map((p) => ({
+        item: p,
+        rol: grupoRol(p.usuario?.rol),
+        texto: normalizarTexto(
+          [p.nombre, p.dni, p.expediente, p.juzgado, p.email, p.telefono, p.usuario?.identificador].join(" "),
+        ),
+      })),
+    [personasData],
+  );
+
+  const indiceActivo = activeTab === "cuentas" ? indiceUsuarios : indicePersonas;
+
+  // 1) Búsqueda por texto
+  const coincidencias = useMemo(
+    () => (busqueda ? indiceActivo.filter((fila) => fila.texto.includes(busqueda)) : indiceActivo),
+    [indiceActivo, busqueda],
+  );
+
+  // 2) Conteo por rol sobre el resultado de la búsqueda (insignias de los filtros)
   const roleCounts = useMemo(() => {
-    const counts: Record<string, number> = {
-      TODOS: usuarios.length,
+    const counts: Record<RolFiltro, number> = {
+      TODOS: coincidencias.length,
       beneficiario: 0,
       asistente: 0,
       admin: 0,
       juez: 0,
     };
-    usuarios.forEach((u) => {
-      const r = String(u.rol || "").toLowerCase();
-      if (r === "beneficiario") counts.beneficiario++;
-      else if (r === "asistente") counts.asistente++;
-      else if (r === "admin" || r === "administrador" || r === "superadmin") counts.admin++;
-      else if (r === "juez") counts.juez++;
-    });
+    for (const fila of coincidencias) {
+      if (fila.rol in counts && fila.rol !== "TODOS") counts[fila.rol as RolFiltro]++;
+    }
     return counts;
-  }, [usuarios]);
+  }, [coincidencias]);
 
-  // Filtrado reactivo en cliente para respuesta instantánea
-  const usuariosFiltrados = useMemo(() => {
-    if (!rolFilter || rolFilter === "TODOS") return usuarios;
-    const target = rolFilter.toLowerCase();
-    return usuarios.filter((u) => {
-      const r = String(u.rol || (u as any).role || "").toLowerCase();
-      if (target === "admin") {
-        return r === "admin" || r === "administrador" || r === "superadmin";
-      }
-      return r === target || r.includes(target);
-    });
-  }, [usuarios, rolFilter]);
+  // 3) Filtro por rol
+  const filtrados = useMemo(
+    () => (rolFilter === "TODOS" ? coincidencias : coincidencias.filter((fila) => fila.rol === rolFilter)),
+    [coincidencias, rolFilter],
+  );
 
-  const personasFiltradas = useMemo(() => {
-    if (!rolFilter || rolFilter === "TODOS") return personas;
-    const target = rolFilter.toLowerCase();
-    return personas.filter((p) => {
-      const r = String(p.usuario?.rol || "").toLowerCase();
-      if (target === "admin") {
-        return r === "admin" || r === "administrador" || r === "superadmin";
-      }
-      return r === target || r.includes(target);
-    });
-  }, [personas, rolFilter]);
+  const usuariosFiltrados = useMemo(
+    () => (activeTab === "cuentas" ? filtrados.map((f) => f.item as Usuario) : []),
+    [activeTab, filtrados],
+  );
+  const personasFiltradas = useMemo(
+    () => (activeTab === "personas" ? filtrados.map((f) => f.item as Persona) : []),
+    [activeTab, filtrados],
+  );
+
+  // Orden por columnas y paginación
+  const tablaUsuarios = useTablaCliente<Usuario, ClaveOrdenUsuario>({
+    items: usuariosFiltrados,
+    valores: VALORES_ORDEN_USUARIO,
+    ordenInicial: ordenSinRolPrimero,
+  });
+  const tablaPersonas = useTablaCliente<Persona, ClaveOrdenPersona>({
+    items: personasFiltradas,
+    valores: VALORES_ORDEN_PERSONA,
+  });
+  const tabla = activeTab === "cuentas" ? tablaUsuarios : tablaPersonas;
+
+  const cambiarBusqueda = (valor: string) => {
+    setSearchQuery(valor);
+    tablaUsuarios.setPagina(1);
+    tablaPersonas.setPagina(1);
+  };
+
+  const cambiarRol = (rol: RolFiltro) => {
+    setRolFilter(rol);
+    tablaUsuarios.setPagina(1);
+    tablaPersonas.setPagina(1);
+  };
 
   // Mutations Usuarios
   const [crearUsuario, { isLoading: isCreatingUsuario }] = useCrearUsuarioMutation();
@@ -272,7 +354,7 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
                     : "Buscar por nombre, DNI o expediente..."
                 }
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => cambiarBusqueda(e.target.value)}
                 className="w-full text-xs font-semibold bg-suave/70 border border-linea rounded-field pl-10 pr-4 py-2.5 text-carbon placeholder:text-carbon/40 focus:outline-none focus:border-guinda focus:bg-white transition"
               />
             </div>
@@ -318,16 +400,11 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
             >
               <UserCog className="w-4 h-4" />
               <span>Cuentas de Usuario</span>
-              <span
-                className={cn(
-                  "px-1.5 py-0.5 rounded-full text-[10px] font-mono leading-none",
-                  activeTab === "cuentas"
-                    ? "bg-white/20 text-white"
-                    : "bg-white text-olivo border border-linea/50"
-                )}
-              >
-                {usuariosFiltrados.length}
-              </span>
+              {activeTab === "cuentas" && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono leading-none bg-white/20 text-white">
+                  {usuariosFiltrados.length}
+                </span>
+              )}
             </button>
 
             <button
@@ -342,16 +419,11 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
             >
               <UserCheck className="w-4 h-4" />
               <span>Padrón de Personas</span>
-              <span
-                className={cn(
-                  "px-1.5 py-0.5 rounded-full text-[10px] font-mono leading-none",
-                  activeTab === "personas"
-                    ? "bg-white/20 text-white"
-                    : "bg-white text-olivo border border-linea/50"
-                )}
-              >
-                {personasFiltradas.length}
-              </span>
+              {activeTab === "personas" && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono leading-none bg-white/20 text-white">
+                  {personasFiltradas.length}
+                </span>
+              )}
             </button>
           </div>
 
@@ -362,19 +434,14 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
               <span>Rol:</span>
             </div>
 
-            {[
-              { id: "TODOS", label: "Todos", count: usuarios.length },
-              { id: "beneficiario", label: "Beneficiario", count: roleCounts.beneficiario },
-              { id: "asistente", label: "Asistente", count: roleCounts.asistente },
-              { id: "admin", label: "Admin", count: roleCounts.admin },
-              { id: "juez", label: "Juez", count: roleCounts.juez },
-            ].map((r) => {
+            {ROLES_FILTRO.map((r) => {
               const isSelected = rolFilter === r.id;
               return (
                 <button
                   key={r.id}
                   type="button"
-                  onClick={() => setRolFilter(r.id)}
+                  aria-pressed={isSelected}
+                  onClick={() => cambiarRol(r.id)}
                   className={cn(
                     "px-2.5 py-1.5 rounded-field text-xs font-bold transition flex items-center gap-1.5 shrink-0 cursor-pointer",
                     isSelected
@@ -383,18 +450,16 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
                   )}
                 >
                   <span>{r.label}</span>
-                  {activeTab === "cuentas" && (
-                    <span
-                      className={cn(
-                        "px-1.5 py-0.5 rounded-full text-[10px] font-mono leading-none",
-                        isSelected
-                          ? "bg-white/20 text-white"
-                          : "bg-white/90 text-olivo border border-linea/40"
-                      )}
-                    >
-                      {r.count}
-                    </span>
-                  )}
+                  <span
+                    className={cn(
+                      "px-1.5 py-0.5 rounded-full text-[10px] font-mono leading-none",
+                      isSelected
+                        ? "bg-white/20 text-white"
+                        : "bg-white/90 text-olivo border border-linea/40"
+                    )}
+                  >
+                    {roleCounts[r.id]}
+                  </span>
                 </button>
               );
             })}
@@ -405,7 +470,9 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
       {/* Contenido de la Pestaña Activa */}
       {activeTab === "cuentas" ? (
         <UsuariosTable
-          usuarios={usuariosFiltrados}
+          usuarios={tablaUsuarios.filasPagina}
+          orden={tablaUsuarios.orden}
+          onOrdenar={tablaUsuarios.ordenarPor}
           isLoading={isLoadingUsuarios}
           isError={isErrorUsuarios}
           error={errorUsuarios}
@@ -418,7 +485,9 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
         />
       ) : (
         <PersonasTable
-          personas={personasFiltradas}
+          personas={tablaPersonas.filasPagina}
+          orden={tablaPersonas.orden}
+          onOrdenar={tablaPersonas.ordenarPor}
           isLoading={isLoadingPersonas}
           isError={isErrorPersonas}
           error={errorPersonas}
@@ -426,6 +495,20 @@ export function CuentasAccesoPage({ defaultTab = "cuentas" }: CuentasAccesoPageP
           onDelete={handleDeletePersona}
           onCrearCuenta={(persona) => handleOpenRegistrar(persona)}
           onRetry={() => refetchPersonas()}
+        />
+      )}
+
+      {!(activeTab === "cuentas" ? isLoadingUsuarios || isErrorUsuarios : isLoadingPersonas || isErrorPersonas) && (
+        <Paginador
+          pagina={tabla.pagina}
+          totalPaginas={tabla.totalPaginas}
+          total={tabla.total}
+          desde={tabla.desde}
+          hasta={tabla.hasta}
+          porPagina={tabla.porPagina}
+          onPagina={tabla.setPagina}
+          onPorPagina={tabla.setPorPagina}
+          etiqueta={activeTab === "cuentas" ? "cuentas" : "personas"}
         />
       )}
 

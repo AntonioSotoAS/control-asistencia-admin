@@ -1,198 +1,182 @@
 import { useState } from "react";
-import { Card, CardHeader, CardTitle, CardDescription, Button } from "@/components/ui";
-import {
-  Star,
-  RefreshCw,
-  TrendingUp,
-  Sparkles,
-  ChevronRight,
-  Loader2,
-} from "lucide-react";
+import { Button } from "@/components/ui";
+import { Star, RefreshCw, Sparkles, ChevronRight, Loader2 } from "lucide-react";
 import { useGetReporteSatisfaccionQuery } from "../services/satisfaccionApi";
 import { DetalleSatisfaccionModal } from "./DetalleSatisfaccionModal";
+import { OPCIONES_CONSULTA_DASHBOARD } from "../utils/cacheDashboard";
 
-export function SatisfaccionCard() {
+const NIVELES_BASE = [
+  { nivel: 5, etiqueta: "Muy satisfecho", total: 0 },
+  { nivel: 4, etiqueta: "Satisfecho", total: 0 },
+  { nivel: 3, etiqueta: "Neutral", total: 0 },
+  { nivel: 2, etiqueta: "Insatisfecho", total: 0 },
+  { nivel: 1, etiqueta: "Muy insatisfecho", total: 0 },
+];
+
+/** Escala divergente: verde (satisfecho) → gris neutro → rojo (insatisfecho). */
+const COLOR_NIVEL: Record<number, string> = {
+  5: "bg-emerald-600",
+  4: "bg-emerald-400",
+  3: "bg-stone-400",
+  2: "bg-orange-400",
+  1: "bg-rose-600",
+};
+
+function Estrellas({ valor }: { valor: number }) {
+  return (
+    <div className="flex items-center gap-0.5" aria-label={`${valor.toFixed(1)} de 5 estrellas`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star
+          key={n}
+          className={`w-4 h-4 ${n <= Math.round(valor) ? "fill-amber-400 text-amber-400" : "text-linea fill-suave"}`}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function SatisfaccionCard({ className = "" }: { className?: string }) {
   const [isDetailOpen, setIsDetailOpen] = useState(false);
-  const { data, isLoading, isFetching, refetch } = useGetReporteSatisfaccionQuery();
+  const { data, isLoading, isFetching, refetch } = useGetReporteSatisfaccionQuery(undefined, OPCIONES_CONSULTA_DASHBOARD);
 
   const general = data?.general;
   const total = general?.total ?? 0;
   const promedio = general?.promedio ?? null;
   const actualizados = general?.actualizados ?? 0;
-  const porNivel = general?.por_nivel || [
-    { nivel: 5, etiqueta: "Muy satisfecho", total: 0 },
-    { nivel: 4, etiqueta: "Satisfecho", total: 0 },
-    { nivel: 3, etiqueta: "Neutral", total: 0 },
-    { nivel: 2, etiqueta: "Insatisfecho", total: 0 },
-    { nivel: 1, etiqueta: "Muy insatisfecho", total: 0 },
-  ];
 
-  // Ordenar de 5 a 1 estrellas
-  const sortedNiveles = [...porNivel].sort((a, b) => b.nivel - a.nivel);
-
-  const getBarColor = (nivel: number) => {
-    switch (nivel) {
-      case 5:
-        return "bg-emerald-500";
-      case 4:
-        return "bg-[#562599]";
-      case 3:
-        return "bg-amber-500";
-      case 2:
-        return "bg-orange-500";
-      case 1:
-      default:
-        return "bg-rose-500";
-    }
-  };
-
-  const porcentajeAprobacion = promedio !== null ? Math.round((promedio / 5) * 100) : null;
+  const niveles = NIVELES_BASE.map((base) => {
+    const real = general?.por_nivel?.find((n) => n.nivel === base.nivel);
+    return { ...base, etiqueta: real?.etiqueta || base.etiqueta, total: real?.total ?? 0 };
+  });
+  const satisfechos = niveles.filter((n) => n.nivel >= 4).reduce((s, n) => s + n.total, 0);
+  const pctSatisfechos = total > 0 ? Math.round((satisfechos / total) * 100) : 0;
 
   return (
     <>
-      <Card className="h-full flex flex-col justify-between">
-        <div>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-[#562599]/10 text-[#562599] flex items-center justify-center shrink-0">
-                <Star className="w-4 h-4 fill-[#562599]" />
-              </div>
-              <div>
-                <CardTitle className="text-base font-bold text-ink-primary">
-                  Nivel de Satisfacción
-                </CardTitle>
-                <CardDescription className="text-xs text-ink-secondary">
-                  Percepción del servicio por beneficiarios (/api/satisfaccion)
-                </CardDescription>
-              </div>
+      <div
+        className={`bg-white rounded-tile border border-linea/80 shadow-xs overflow-hidden flex flex-col ${className}`}
+        data-tour="dashboard-satisfaccion"
+      >
+        <div className="p-5 border-b border-linea/70 bg-[#fdfdfc] flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+              <Star className="w-4 h-4 fill-amber-400" />
             </div>
-
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => refetch()}
-              isLoading={isFetching}
-              className="h-8 w-8 p-0 text-ink-secondary hover:text-[#562599]"
-              title="Actualizar reporte de satisfacción"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-            </Button>
-          </CardHeader>
-
-          <div className="px-6 pb-2">
-            {isLoading ? (
-              <div className="py-12 flex flex-col items-center justify-center gap-2 text-ink-secondary">
-                <Loader2 className="w-6 h-6 animate-spin text-[#562599]" />
-                <p className="text-xs">Consultando reporte...</p>
-              </div>
-            ) : total === 0 ? (
-              <div className="py-8 text-center text-ink-secondary space-y-2">
-                <Sparkles className="w-8 h-8 mx-auto text-ink-tertiary" />
-                <p className="text-sm font-bold text-ink-primary">Sin evaluaciones aún</p>
-                <p className="text-xs text-ink-secondary max-w-xs mx-auto">
-                  Las calificaciones registradas por los beneficiarios en la app móvil se reflejarán automáticamente aquí.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {/* Hero Rating Box */}
-                <div className="p-3.5 rounded-xl bg-surface-muted/50 border border-border-soft flex items-center justify-between">
-                  <div>
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="text-3xl font-black text-ink-primary tracking-tight">
-                        {promedio !== null ? promedio.toFixed(1) : "—"}
-                      </span>
-                      <span className="text-xs font-bold text-ink-secondary">/ 5.0</span>
-                    </div>
-                    <div className="flex items-center gap-1 mt-1">
-                      {[1, 2, 3, 4, 5].map((star) => (
-                        <Star
-                          key={star}
-                          className={`w-3.5 h-3.5 ${
-                            promedio !== null && star <= Math.round(promedio)
-                              ? "fill-amber-400 text-amber-400"
-                              : "text-border-soft"
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="text-right">
-                    {porcentajeAprobacion !== null && (
-                      <span className="inline-flex items-center gap-1 text-xs font-extrabold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        <TrendingUp className="w-3 h-3 text-emerald-600" />
-                        {porcentajeAprobacion}% Aprobación
-                      </span>
-                    )}
-                    <span className="text-[11px] text-ink-secondary block mt-1">
-                      {total} {total === 1 ? "beneficiario" : "beneficiarios"}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Barras de Distribución por Nivel */}
-                <div className="space-y-2">
-                  {sortedNiveles.map((item) => {
-                    const pct = total > 0 ? Math.round((item.total / total) * 100) : 0;
-                    return (
-                      <div key={item.nivel} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs font-medium text-ink-primary">
-                          <span className="flex items-center gap-1.5 text-[11px]">
-                            <span className="font-bold text-[#562599] w-4">{item.nivel}★</span>
-                            <span className="text-ink-secondary text-[11px]">{item.etiqueta}</span>
-                          </span>
-                          <span className="text-[11px] font-bold text-ink-primary">
-                            {item.total}{" "}
-                            <span className="text-ink-secondary font-normal">({pct}%)</span>
-                          </span>
-                        </div>
-                        <div className="w-full h-1.5 bg-surface-muted rounded-full overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all duration-300 ${getBarColor(
-                              item.nivel
-                            )}`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            <div>
+              <h3 className="text-base font-black text-carbon tracking-tight">Nivel de satisfacción</h3>
+              <p className="text-xs text-olivo">Calificación de los beneficiarios en la app</p>
+            </div>
           </div>
-        </div>
-
-        {/* Footer Actions */}
-        <div className="px-6 py-3 border-t border-border-soft bg-surface-muted/20 flex items-center justify-between text-xs">
-          <div className="text-[11px] text-ink-secondary">
-            {actualizados > 0 ? (
-              <span>
-                <strong className="text-ink-primary">{actualizados}</strong> cambiaron su calificación
-              </span>
-            ) : (
-              <span>Encuestas activas en app</span>
-            )}
-          </div>
-
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setIsDetailOpen(true)}
-            className="text-xs h-7 text-[#562599] hover:bg-[#562599]/10 font-bold px-2"
+            onClick={() => refetch()}
+            isLoading={isFetching}
+            className="h-8 w-8 p-0 text-olivo hover:text-carbon shrink-0"
+            title="Actualizar"
           >
-            <span>Ver Detalle</span>
-            <ChevronRight className="w-3.5 h-3.5 ml-0.5" />
+            <RefreshCw className="w-3.5 h-3.5" />
           </Button>
         </div>
-      </Card>
 
-      {/* Modal Detallado con lista de personas */}
-      <DetalleSatisfaccionModal
-        isOpen={isDetailOpen}
-        onClose={() => setIsDetailOpen(false)}
-      />
+        <div className="p-5 flex-1">
+          {isLoading ? (
+            <div className="py-10 flex flex-col items-center gap-2 text-olivo">
+              <Loader2 className="w-6 h-6 animate-spin" />
+              <p className="text-xs font-semibold">Consultando calificaciones...</p>
+            </div>
+          ) : total === 0 ? (
+            <div className="py-8 text-center space-y-2">
+              <Sparkles className="w-8 h-8 mx-auto text-olivo/50" />
+              <p className="text-sm font-bold text-carbon">Sin calificaciones aún</p>
+              <p className="text-xs text-olivo max-w-xs mx-auto">
+                Las calificaciones que registren los beneficiarios en la app aparecerán aquí.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {/* Resumen: promedio y porcentaje de satisfechos */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-field bg-suave/60 px-3.5 py-3">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-olivo">Promedio</div>
+                  <div className="flex items-baseline gap-1 mt-1">
+                    <span className="text-3xl font-black text-carbon tracking-tight tabular-nums">
+                      {promedio !== null ? promedio.toFixed(1) : "—"}
+                    </span>
+                    <span className="text-xs font-bold text-olivo">/ 5</span>
+                  </div>
+                  {promedio !== null && <Estrellas valor={promedio} />}
+                </div>
+                <div className="rounded-field bg-suave/60 px-3.5 py-3">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-olivo">Satisfechos</div>
+                  <div className="text-3xl font-black text-carbon tracking-tight tabular-nums mt-1">
+                    {pctSatisfechos} %
+                  </div>
+                  <div className="text-[11px] text-olivo font-semibold">
+                    {satisfechos} de {total} con 4 o 5 ★
+                  </div>
+                </div>
+              </div>
+
+              {/* Distribución por nivel */}
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-olivo mb-2">
+                  Distribución de {total} {total === 1 ? "calificación" : "calificaciones"}
+                </div>
+                <ul className="space-y-2">
+                  {niveles.map((item) => {
+                    const pct = Math.round((item.total / total) * 100);
+                    return (
+                      <li
+                        key={item.nivel}
+                        className="grid grid-cols-[7.5rem_1fr_4.25rem] items-center gap-2.5 text-xs"
+                        title={`${item.etiqueta}: ${item.total} (${pct} %)`}
+                      >
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-black text-carbon tabular-nums w-6 shrink-0">{item.nivel} ★</span>
+                          <span className="text-olivo truncate">{item.etiqueta}</span>
+                        </span>
+                        <span className="h-2 rounded-full bg-suave overflow-hidden">
+                          <span
+                            className={`block h-full rounded-full ${COLOR_NIVEL[item.nivel]}`}
+                            style={{ width: item.total > 0 ? `${Math.max(pct, 2)}%` : "0%" }}
+                          />
+                        </span>
+                        <span className="text-right tabular-nums">
+                          <strong className="text-carbon">{item.total}</strong>
+                          <span className="text-olivo"> · {pct}%</span>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="px-5 py-3 border-t border-linea/70 flex items-center justify-between gap-2 text-xs">
+          <span className="text-olivo">
+            {actualizados > 0 ? (
+              <>
+                <strong className="text-carbon">{actualizados}</strong> cambiaron su calificación
+              </>
+            ) : (
+              "Encuesta activa en la app"
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsDetailOpen(true)}
+            className="inline-flex items-center gap-0.5 font-bold text-guinda hover:underline cursor-pointer"
+          >
+            Ver detalle
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <DetalleSatisfaccionModal isOpen={isDetailOpen} onClose={() => setIsDetailOpen(false)} />
     </>
   );
 }

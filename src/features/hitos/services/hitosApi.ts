@@ -112,6 +112,26 @@ function normalizeAdminHito(item: Partial<HitoAdmin> & Record<string, unknown>):
   };
 }
 
+function listaHitosDesdeRespuesta(response: unknown): HitoAdmin[] {
+  let rawList: (Partial<HitoAdmin> & Record<string, unknown>)[] = [];
+
+  if (Array.isArray(response)) {
+    rawList = response;
+  } else if (response && typeof response === "object") {
+    const resObj = response as Record<string, unknown>;
+    if (Array.isArray(resObj.data)) {
+      rawList = resObj.data as (Partial<HitoAdmin> & Record<string, unknown>)[];
+    } else if (resObj.id || resObj.persona_id) {
+      rawList = [resObj as Partial<HitoAdmin> & Record<string, unknown>];
+    }
+  }
+
+  return rawList.map(normalizeAdminHito);
+}
+
+/** Minutos que el resumen del dashboard queda en memoria tras salir de la pantalla. */
+const MANTENER_DASHBOARD_SEGUNDOS = 10 * 60;
+
 export const hitosApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     // GET /api/admin/hitos (Lista los hitos de todos los usuarios)
@@ -144,22 +164,7 @@ export const hitosApi = baseApi.injectEndpoints({
           params: Object.keys(queryParams).length > 0 ? queryParams : undefined,
         };
       },
-      transformResponse: (response: unknown): HitoAdmin[] => {
-        let rawList: (Partial<HitoAdmin> & Record<string, unknown>)[] = [];
-
-        if (Array.isArray(response)) {
-          rawList = response;
-        } else if (response && typeof response === "object") {
-          const resObj = response as Record<string, unknown>;
-          if (Array.isArray(resObj.data)) {
-            rawList = resObj.data as (Partial<HitoAdmin> & Record<string, unknown>)[];
-          } else if (resObj.id || resObj.persona_id) {
-            rawList = [resObj as Partial<HitoAdmin> & Record<string, unknown>];
-          }
-        }
-
-        return rawList.map(normalizeAdminHito);
-      },
+      transformResponse: listaHitosDesdeRespuesta,
       providesTags: (result) =>
         result
           ? [
@@ -169,6 +174,20 @@ export const hitosApi = baseApi.injectEndpoints({
             { type: "Hito", id: "LIST" },
           ]
           : [{ type: "Hito", id: "LIST" }],
+    }),
+
+    // GET /api/admin/hitos?incluir_sin_hito=1 — resumen de todos los beneficiarios para el dashboard.
+    // Endpoint propio para mantenerlo más tiempo en caché sin afectar las búsquedas de otras pantallas.
+    getHitosDashboard: builder.query<HitoAdmin[], void>({
+      query: () => ({ url: "/admin/hitos", params: { incluir_sin_hito: true } }),
+      transformResponse: listaHitosDesdeRespuesta,
+      keepUnusedDataFor: MANTENER_DASHBOARD_SEGUNDOS,
+      // Cualquier cambio en hitos, sesiones o beneficiarios vuelve a pedir el resumen.
+      providesTags: [
+        { type: "Hito", id: "LIST" },
+        { type: "Sesion", id: "LIST" },
+        { type: "Persona", id: "BENEFICIARIOS_LIST" },
+      ],
     }),
 
     // GET /api/admin/hitos/{id} (Obtiene los detalles de un hito específico)
@@ -235,6 +254,7 @@ export const hitosApi = baseApi.injectEndpoints({
       invalidatesTags: (_result, _error, { id }) => [
         { type: "Hito", id },
         { type: "Hito", id: "LIST" },
+        { type: "Persona", id: "BENEFICIARIOS_LIST" },
       ],
     }),
 
@@ -289,6 +309,7 @@ export const hitosApi = baseApi.injectEndpoints({
 
 export const {
   useGetHitosAdminQuery,
+  useGetHitosDashboardQuery,
   useGetHitoAdminByIdQuery,
   useAgendarFechasHitoMutation,
   useEditarFechasHitoMutation,

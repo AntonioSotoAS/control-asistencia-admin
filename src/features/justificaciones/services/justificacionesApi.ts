@@ -70,6 +70,8 @@ export const justificacionesApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getJustificaciones: builder.query<Justificacion[], void>({
       query: () => "/justificaciones",
+      // Lo usan el dashboard y la barra lateral: se conserva 10 min entre pantallas.
+      keepUnusedDataFor: 10 * 60,
       transformResponse: (response: unknown): Justificacion[] => {
         let rawList: (Partial<Justificacion> & Record<string, unknown>)[] = [];
 

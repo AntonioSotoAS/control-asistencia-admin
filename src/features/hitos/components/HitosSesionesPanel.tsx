@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { Button, Modal } from "@/components/ui";
-import { CalendarDays, ChevronLeft, ChevronRight, Flag, Pencil, Search, Trash2 } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { BadgeCheck, CalendarDays, ChevronLeft, ChevronRight, Flag, Pencil, Search, Trash2 } from "lucide-react";
 import { useGetBeneficiariosQuery } from "@/features/beneficiarios/services/beneficiariosApi";
 import type { Beneficiario } from "@/features/beneficiarios/types/beneficiario.types";
 import { useDebounce } from "@/shared/hooks/useDebounce";
@@ -8,7 +9,9 @@ import {
   useDefinirSesionesHitoMutation,
   useEditarFechasHitoMutation,
   useEliminarHitoMutation,
+  useRevisarFechasHitoMutation,
 } from "../services/hitosApi";
+import { ValidarCumplimientoModal } from "./ValidarCumplimientoModal";
 import { AgendarFechasModal } from "./AgendarFechasModal";
 import { FechasSesionesLista } from "./FechasSesionesLista";
 import type { HitoAdmin } from "../types/hito.types";
@@ -40,13 +43,36 @@ function hitoParaProgramar(beneficiario: Beneficiario): HitoAdmin {
   };
 }
 
+type EstadoRevision = "pendiente" | "valida" | "observada";
+
+function estadoRevision(revision?: string | null): EstadoRevision {
+  const r = (revision || "").toLowerCase();
+  if (r === "valida" || r === "válida") return "valida";
+  if (r === "observada") return "observada";
+  return "pendiente";
+}
+
+function completoSesiones(beneficiario: Beneficiario): boolean {
+  const hito = beneficiario.hito;
+  if (!hito || hito.sesiones_requeridas <= 0) return false;
+  return Boolean(hito.completado) || hito.asistencias >= hito.sesiones_requeridas;
+}
+
 function mensajeError(error: unknown, fallback: string) {
   const data = (error as { data?: { message?: string; mensaje?: string } })?.data;
   return data?.message || data?.mensaje || fallback;
 }
 
-export function HitosSesionesPanel({ onAviso }: { onAviso?: (mensaje: string) => void }) {
-  const [searchTerm, setSearchTerm] = useState("");
+interface HitosSesionesPanelProps {
+  onAviso?: (mensaje: string) => void;
+  /** Persona a mostrar al abrir: se busca por DNI y se despliegan sus fechas. */
+  personaInicial?: { id: number; dni?: string } | null;
+  /** Al pulsar un nombre: el contenedor lo deja seleccionado en todas las pestañas. */
+  onSeleccionar?: (beneficiario: Beneficiario) => void;
+}
+
+export function HitosSesionesPanel({ onAviso, personaInicial, onSeleccionar }: HitosSesionesPanelProps) {
+  const [searchTerm, setSearchTerm] = useState(personaInicial?.dni ?? "");
   const debouncedSearch = useDebounce(searchTerm, 300);
   const [page, setPage] = useState(1);
   const [seleccionado, setSeleccionado] = useState<Beneficiario | null>(null);
@@ -54,8 +80,10 @@ export function HitosSesionesPanel({ onAviso }: { onAviso?: (mensaje: string) =>
   const [error, setError] = useState<string | null>(null);
   const [confirmarBorrado, setConfirmarBorrado] = useState<Beneficiario | null>(null);
   const [errorBorrado, setErrorBorrado] = useState<string | null>(null);
-  const [fechasAbiertas, setFechasAbiertas] = useState<number | null>(null);
+  const [fechasAbiertas, setFechasAbiertas] = useState<number | null>(personaInicial?.id ?? null);
   const [hitoParaFechas, setHitoParaFechas] = useState<HitoAdmin | null>(null);
+  const [paraValidar, setParaValidar] = useState<Beneficiario | null>(null);
+  const [revisarHito, { isLoading: revisando }] = useRevisarFechasHitoMutation();
 
   const [definirSesiones, { isLoading: guardando }] = useDefinirSesionesHitoMutation();
   const [eliminarHito, { isLoading: eliminando }] = useEliminarHitoMutation();
@@ -65,11 +93,14 @@ export function HitosSesionesPanel({ onAviso }: { onAviso?: (mensaje: string) =>
     setPage(1);
   }, [debouncedSearch]);
 
-  const { data, isLoading, isFetching } = useGetBeneficiariosQuery({
+  const { data, currentData, isLoading, isFetching } = useGetBeneficiariosQuery({
     q: debouncedSearch,
     page,
     limit: POR_PAGINA,
   });
+  // Skeleton en la primera carga y al cambiar de búsqueda o página; un refresco
+  // en segundo plano mantiene visibles los datos actuales.
+  const cargando = isLoading || (isFetching && !currentData);
 
   const beneficiarios = data?.items ?? [];
   const paginacion = data?.pagination;
@@ -110,6 +141,36 @@ export function HitosSesionesPanel({ onAviso }: { onAviso?: (mensaje: string) =>
     }
   };
 
+  const validarCumplimiento = async (observacion: string) => {
+    const hitoId = paraValidar?.hito?.id;
+    if (!paraValidar || !hitoId) return;
+    await revisarHito({
+      id: hitoId,
+      valido: true,
+      revision: "valida",
+      observacion: observacion || undefined,
+    }).unwrap();
+    onAviso?.(`Se validó el cumplimiento de ${paraValidar.nombre}.`);
+  };
+
+  const asignarMasSesiones = async (adicionales: number, motivo: string) => {
+    const hito = paraValidar?.hito;
+    if (!paraValidar || !hito) return;
+    const total = hito.sesiones_requeridas + adicionales;
+    await definirSesiones({ personaId: paraValidar.id, sesiones: total }).unwrap();
+    // Vuelve a quedar pendiente: se validará cuando cumpla las nuevas sesiones.
+    await revisarHito({
+      id: hito.id,
+      valido: false,
+      revision: "pendiente",
+      observacion: `Se asignaron ${adicionales} sesión(es) adicional(es). ${motivo}`,
+    }).unwrap();
+    setFechasAbiertas(paraValidar.id);
+    onAviso?.(
+      `${paraValidar.nombre} ahora tiene ${total} sesiones. Programa las fechas de las nuevas sesiones.`,
+    );
+  };
+
   return (
     <div className="space-y-4">
       <div className="bg-white p-4 rounded-tile border border-linea/80 shadow-xs space-y-3" data-tour="sesiones-buscar">
@@ -135,22 +196,15 @@ export function HitosSesionesPanel({ onAviso }: { onAviso?: (mensaje: string) =>
       </div>
 
       <div className="bg-white rounded-tile border border-linea/80 shadow-xs overflow-hidden" data-tour="sesiones-tabla">
-        {isLoading ? (
-          <div className="p-12 text-center text-xs font-semibold text-olivo">Cargando sesiones...</div>
+        {cargando ? (
+          <SesionesTablaSkeleton />
         ) : beneficiarios.length === 0 ? (
           <div className="p-12 text-center text-xs text-olivo">
             No hay beneficiarios que coincidan con la búsqueda.
           </div>
         ) : (
           <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-[#faf9f6] text-left text-[11px] uppercase tracking-wide text-olivo">
-                <th className="px-4 py-3 font-bold">Beneficiario</th>
-                <th className="px-4 py-3 font-bold">Sesiones</th>
-                <th className="px-4 py-3 font-bold">Asistencias</th>
-                <th className="px-4 py-3 font-bold text-right">Acciones</th>
-              </tr>
-            </thead>
+            <EncabezadoSesiones />
             <tbody>
               {beneficiarios.map((beneficiario) => {
                 const requeridas = beneficiario.hito?.sesiones_requeridas ?? 0;
@@ -159,9 +213,24 @@ export function HitosSesionesPanel({ onAviso }: { onAviso?: (mensaje: string) =>
                 const abierta = fechasAbiertas === beneficiario.id;
                 return (
                   <Fragment key={beneficiario.id}>
-                  <tr className="border-t border-linea/70 align-top">
+                  <tr
+                    className={`border-t border-linea/70 align-top ${
+                      personaInicial?.id === beneficiario.id ? "bg-guinda/5" : ""
+                    }`}
+                  >
                     <td className="px-4 py-3">
-                      <div className="font-bold text-carbon">{beneficiario.nombre}</div>
+                      {onSeleccionar ? (
+                        <button
+                          type="button"
+                          onClick={() => onSeleccionar(beneficiario)}
+                          className="font-bold text-carbon text-left hover:text-guinda hover:underline cursor-pointer"
+                          title="Seleccionar en todas las pestañas"
+                        >
+                          {beneficiario.nombre}
+                        </button>
+                      ) : (
+                        <div className="font-bold text-carbon">{beneficiario.nombre}</div>
+                      )}
                       <div className="text-[11px] text-olivo font-mono">
                         {beneficiario.dni}
                         {beneficiario.expediente ? ` · ${beneficiario.expediente}` : ""}
@@ -184,9 +253,41 @@ export function HitosSesionesPanel({ onAviso }: { onAviso?: (mensaje: string) =>
                         </button>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-carbon">{beneficiario.hito ? asistencias : "—"}</td>
+                    <td className="px-4 py-3 text-carbon">
+                      {beneficiario.hito ? asistencias : "—"}
+                      {completoSesiones(beneficiario) && (
+                        <span
+                          className={`mt-1 block w-fit text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                            estadoRevision(beneficiario.hito?.revision) === "valida"
+                              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                              : estadoRevision(beneficiario.hito?.revision) === "observada"
+                                ? "bg-rose-50 text-rose-800 border-rose-200"
+                                : "bg-amber-50 text-amber-800 border-amber-200"
+                          }`}
+                        >
+                          {estadoRevision(beneficiario.hito?.revision) === "valida"
+                            ? "Cumplió · validado"
+                            : estadoRevision(beneficiario.hito?.revision) === "observada"
+                              ? "Cumplió · observado"
+                              : "Cumplió · por validar"}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1.5">
+                        {completoSesiones(beneficiario) && (
+                          <Button
+                            variant={estadoRevision(beneficiario.hito?.revision) === "valida" ? "outline" : "primary"}
+                            size="sm"
+                            className="h-8 px-2 text-xs"
+                            onClick={() => setParaValidar(beneficiario)}
+                            data-tour="sesiones-validar"
+                            title="Validar si cumplió o asignar más sesiones"
+                          >
+                            <BadgeCheck className="w-3.5 h-3.5 mr-1" />
+                            {estadoRevision(beneficiario.hito?.revision) === "valida" ? "Revisar" : "Validar"}
+                          </Button>
+                        )}
                         <Button
                           variant="outline"
                           size="sm"
@@ -269,6 +370,16 @@ export function HitosSesionesPanel({ onAviso }: { onAviso?: (mensaje: string) =>
         </div>
       )}
 
+      <ValidarCumplimientoModal
+        key={paraValidar?.id ?? "ninguno"}
+        isOpen={Boolean(paraValidar)}
+        onClose={() => setParaValidar(null)}
+        beneficiario={paraValidar}
+        onValidar={validarCumplimiento}
+        onAsignarMas={asignarMasSesiones}
+        isLoading={revisando || guardando}
+      />
+
       <AgendarFechasModal
         isOpen={Boolean(hitoParaFechas)}
         onClose={() => setHitoParaFechas(null)}
@@ -342,5 +453,50 @@ export function HitosSesionesPanel({ onAviso }: { onAviso?: (mensaje: string) =>
         {errorBorrado && <p className="text-xs font-bold text-guinda mt-2">{errorBorrado}</p>}
       </Modal>
     </div>
+  );
+}
+
+function EncabezadoSesiones() {
+  return (
+    <thead>
+      <tr className="bg-[#faf9f6] text-left text-[11px] uppercase tracking-wide text-olivo">
+        <th className="px-4 py-3 font-bold">Beneficiario</th>
+        <th className="px-4 py-3 font-bold">Sesiones</th>
+        <th className="px-4 py-3 font-bold">Asistencias</th>
+        <th className="px-4 py-3 font-bold text-right">Acciones</th>
+      </tr>
+    </thead>
+  );
+}
+
+/** Filas de relleno con la forma de la tabla real mientras se cargan los beneficiarios. */
+function SesionesTablaSkeleton({ filas = 6 }: { filas?: number }) {
+  return (
+    <table className="w-full text-sm" aria-busy="true" aria-label="Cargando sesiones">
+      <EncabezadoSesiones />
+      <tbody>
+        {Array.from({ length: filas }, (_, i) => (
+          <tr key={i} className="border-t border-linea/70 align-top" aria-hidden>
+            <td className="px-4 py-3">
+              <Skeleton className="h-4 w-44" />
+              <Skeleton className="h-3 w-32 mt-1.5" />
+            </td>
+            <td className="px-4 py-3">
+              <Skeleton className="h-4 w-6" />
+              <Skeleton className="h-3 w-16 mt-1.5" />
+            </td>
+            <td className="px-4 py-3">
+              <Skeleton className="h-4 w-6" />
+            </td>
+            <td className="px-4 py-3">
+              <div className="flex justify-end gap-2">
+                <Skeleton className="h-8 w-20" />
+                <Skeleton className="h-8 w-8" />
+              </div>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

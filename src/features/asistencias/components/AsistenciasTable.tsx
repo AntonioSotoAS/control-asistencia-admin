@@ -10,6 +10,7 @@ import {
 } from "@/components/ui";
 import { CalendarCheck, CalendarClock, Trash2, Upload } from "lucide-react";
 import type { Asistencia } from "../types/asistencia.types";
+import { AsistenciasTablaSkeleton } from "./AsistenciasSkeletons";
 
 interface AsistenciasTableProps {
   asistencias: Asistencia[];
@@ -29,13 +30,7 @@ export function AsistenciasTable({
   onEliminarAsistencia,
 }: AsistenciasTableProps) {
   const [confirmarId, setConfirmarId] = useState<number | null>(null);
-  if (isLoading) {
-    return (
-      <div className="bg-white rounded-tile border border-linea p-12 text-center text-olivo">
-        Cargando registro de asistencias...
-      </div>
-    );
-  }
+  if (isLoading) return <AsistenciasTablaSkeleton />;
 
   if (asistencias.length === 0) {
     return (

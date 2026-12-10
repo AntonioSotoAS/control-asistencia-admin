@@ -1,5 +1,6 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import type { AuthState, UserProfile } from "../types/auth.types";
+import { CLAVE_SELECCION_BENEFICIARIO } from "@/features/beneficiarios/utils/rutas";
 
 const initialToken = typeof window !== "undefined" ? sessionStorage.getItem("token") : null;
 const savedUser = typeof window !== "undefined" ? sessionStorage.getItem("usuario") : null;
@@ -36,6 +37,7 @@ export const authSlice = createSlice({
       state.isAuthenticated = false;
       sessionStorage.removeItem("token");
       sessionStorage.removeItem("usuario");
+      sessionStorage.removeItem(CLAVE_SELECCION_BENEFICIARIO);
     },
   },
 });

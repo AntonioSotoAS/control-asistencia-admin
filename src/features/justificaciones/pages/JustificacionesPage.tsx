@@ -22,11 +22,18 @@ import { notify, mensajeDeError } from "@/shared/notify";
 
 const POR_PAGINA = 15;
 
-export function JustificacionesPage({ embebida = false }: { embebida?: boolean }) {
+export function JustificacionesPage({
+  embebida = false,
+  busquedaInicial,
+}: {
+  embebida?: boolean;
+  /** Texto con el que se abre el buscador (p. ej. el DNI del beneficiario seleccionado). */
+  busquedaInicial?: string;
+}) {
   const [filterStatus, setFilterStatus] = useState<
     "TODOS" | "ENVIADA" | "PENDIENTE" | "EN_REVISION" | "APROBADA" | "OBSERVADA" | "RECHAZADA"
   >("TODOS");
-  const [searchTerm, setSearchTerm] = useState("");
+  const [searchTerm, setSearchTerm] = useState(busquedaInicial ?? "");
   const debouncedSearch = useDebounce(searchTerm, 300);
   const [page, setPage] = useState(1);
 

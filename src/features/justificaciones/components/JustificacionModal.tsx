@@ -20,6 +20,14 @@ interface JustificacionModalProps {
   onClose: () => void;
   onSave: (payload: RegistrarJustificacionPayload) => Promise<void>;
   isLoading?: boolean;
+  /** Valores con los que se abre el formulario (p. ej. desde una falta del dashboard). */
+  inicial?: {
+    personaId?: number;
+    nombre?: string;
+    dni?: string;
+    fecha?: string;
+    sesionId?: number;
+  };
 }
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
@@ -29,16 +37,17 @@ export function JustificacionModal({
   onClose,
   onSave,
   isLoading,
+  inicial,
 }: JustificacionModalProps) {
   const today = new Date().toISOString().split("T")[0];
 
-  const [fecha, setFecha] = useState(today);
+  const [fecha, setFecha] = useState(inicial?.fecha ?? today);
   const [motivo, setMotivo] = useState("");
-  const [personaId, setPersonaId] = useState<number | "">("");
-  const [personaNombre, setPersonaNombre] = useState("");
-  const [personaDni, setPersonaDni] = useState("");
+  const [personaId, setPersonaId] = useState<number | "">(inicial?.personaId ?? "");
+  const [personaNombre, setPersonaNombre] = useState(inicial?.nombre ?? "");
+  const [personaDni, setPersonaDni] = useState(inicial?.dni ?? "");
   const [busquedaPersona, setBusquedaPersona] = useState("");
-  const [sesionId, setSesionId] = useState<number | "">("");
+  const [sesionId, setSesionId] = useState<number | "">(inicial?.sesionId ?? "");
   const [archivo, setArchivo] = useState<File | null>(null);
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
