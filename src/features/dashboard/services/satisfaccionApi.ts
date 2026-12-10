@@ -11,6 +11,8 @@ export const satisfaccionApi = baseApi.injectEndpoints({
       ReporteSatisfaccionResponse,
       ReporteSatisfaccionParams | void
     >({
+      // Cambia poco (se califica desde la app móvil): se conserva 10 min entre pantallas.
+      keepUnusedDataFor: 10 * 60,
       query: (params) => {
         const queryParams: Record<string, string | number> = {};
         if (params?.persona_id) queryParams.persona_id = params.persona_id;

@@ -10,6 +10,10 @@ import {
 import { Edit2, Trash2, Users, AlertCircle, Loader2, Phone, Mail, Scale, UserPlus } from "lucide-react";
 import type { Persona } from "../types/persona.types";
 import { getSeguimientoBadge } from "@/features/beneficiarios/components/BeneficiariosTable";
+import type { OrdenTabla } from "@/shared/hooks/useTablaCliente";
+import { EncabezadoOrdenable } from "@/shared/components/TablaControles";
+
+export type ClaveOrdenPersona = "id" | "dni" | "nombre" | "expediente" | "seguimiento";
 
 interface PersonasTableProps {
   personas: Persona[];
@@ -20,6 +24,9 @@ interface PersonasTableProps {
   onDelete: (persona: Persona) => void;
   onCrearCuenta?: (persona: Persona) => void;
   onRetry?: () => void;
+  /** Orden activo y callback para ordenar por columna (opcional). */
+  orden?: OrdenTabla<ClaveOrdenPersona> | null;
+  onOrdenar?: (clave: ClaveOrdenPersona) => void;
 }
 
 export function PersonasTable({
@@ -31,6 +38,8 @@ export function PersonasTable({
   onDelete,
   onCrearCuenta,
   onRetry,
+  orden,
+  onOrdenar,
 }: PersonasTableProps) {
   if (isLoading) {
     return (
@@ -88,12 +97,12 @@ export function PersonasTable({
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead className="w-14">ID</TableHead>
-          <TableHead>DNI</TableHead>
-          <TableHead>Nombre Completo</TableHead>
-          <TableHead>Expediente / Juzgado</TableHead>
+          <EncabezadoOrdenable clave="id" orden={orden} onOrdenar={onOrdenar} className="w-14">ID</EncabezadoOrdenable>
+          <EncabezadoOrdenable clave="dni" orden={orden} onOrdenar={onOrdenar}>DNI</EncabezadoOrdenable>
+          <EncabezadoOrdenable clave="nombre" orden={orden} onOrdenar={onOrdenar}>Nombre Completo</EncabezadoOrdenable>
+          <EncabezadoOrdenable clave="expediente" orden={orden} onOrdenar={onOrdenar}>Expediente / Juzgado</EncabezadoOrdenable>
           <TableHead>Contacto</TableHead>
-          <TableHead>Seguimiento</TableHead>
+          <EncabezadoOrdenable clave="seguimiento" orden={orden} onOrdenar={onOrdenar}>Seguimiento</EncabezadoOrdenable>
           <TableHead className="text-right">Acciones</TableHead>
         </TableRow>
       </TableHeader>

@@ -13,6 +13,12 @@ import { JustificacionesPage } from "@/features/justificaciones/pages/Justificac
 import { useGetJustificacionesQuery } from "@/features/justificaciones/services/justificacionesApi";
 import { Button } from "@/components/ui";
 import {
+  guardarSeleccion,
+  leerSeleccionGuardada,
+  type PersonaSeleccionada,
+  type SeccionBeneficiarios,
+} from "../utils/rutas";
+import {
   Users,
   Clock,
   AlertTriangle,
@@ -24,6 +30,8 @@ import {
   ChevronRight,
   CalendarDays,
   GraduationCap,
+  UserCheck,
+  X,
 } from "lucide-react";
 import { notify } from "@/shared/notify";
 import { useAppSelector } from "@/app/hooks";
@@ -34,8 +42,6 @@ import {
 } from "../tutorial/tutorialBeneficiarios";
 
 const POR_PAGINA = 15;
-
-type SeccionBeneficiarios = "padron" | "sesiones" | "asistencias" | "justificaciones";
 
 function seccionDesdeUrl(valor: string | null): SeccionBeneficiarios {
   // "hitos" se mantiene por compatibilidad con enlaces anteriores.
@@ -164,8 +170,37 @@ const fallbackBeneficiarios: Beneficiario[] = [
 
 export function BeneficiariosPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialQ = searchParams.get("q") || "";
-  const initialId = searchParams.get("id");
+  // Beneficiario seleccionado: vive en la URL (persona + dni) y se mantiene en las 4 pestañas.
+  // Si se vuelve a la pantalla desde el menú (URL sin persona), se recupera la última selección.
+  const [guardada, setGuardada] = useState(() =>
+    searchParams.get("persona") ? null : leerSeleccionGuardada(),
+  );
+  const [datosSeleccion, setDatosSeleccion] = useState<Beneficiario | null>(null);
+  const personaParam = searchParams.get("persona") ?? (guardada ? String(guardada.id) : null);
+  const personaId = personaParam && Number(personaParam) > 0 ? Number(personaParam) : null;
+  const personaDni = searchParams.get("dni") || (searchParams.get("persona") ? "" : guardada?.dni ?? "");
+  const personaFoco: PersonaSeleccionada | null = personaId
+    ? {
+        id: personaId,
+        dni: personaDni,
+        datos: datosSeleccion?.id === personaId ? datosSeleccion : undefined,
+      }
+    : null;
+
+  // Lleva a la URL la selección recuperada, para que las pestañas y los enlaces la conserven.
+  useEffect(() => {
+    if (!guardada || searchParams.get("persona")) return;
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set("persona", String(guardada.id));
+      if (guardada.dni) next.set("dni", guardada.dni);
+      return next;
+    }, { replace: true });
+  }, [guardada, searchParams, setSearchParams]);
+
+  const initialQ = searchParams.get("q") || personaDni;
+  // Solo un id que llega en la URL abre la ficha al entrar (una vez).
+  const [initialId] = useState(() => searchParams.get("id") || searchParams.get("persona"));
   const seccion = seccionDesdeUrl(searchParams.get("seccion"));
 
   const [searchTerm, setSearchTerm] = useState(initialQ);
@@ -219,6 +254,48 @@ export function BeneficiariosPage() {
     const estado = (item.estado || "ENVIADA").toUpperCase();
     return estado === "PENDIENTE" || estado === "ENVIADA";
   }).length;
+
+  // Nombre de la persona seleccionada para el aviso superior (comparte caché con las pestañas).
+  const { data: personaBusqueda } = useGetBeneficiariosQuery(
+    { q: personaDni, page: 1, limit: 15 },
+    { skip: !personaFoco || !personaDni },
+  );
+  const personaSeleccionada = personaFoco
+    ? personaFoco.datos ?? personaBusqueda?.items.find((b) => b.id === personaFoco.id) ?? null
+    : null;
+
+  /**
+   * Deja al beneficiario seleccionado en las 4 pestañas.
+   * `filtrarPadron`: al elegirlo en otra pestaña, el padrón también lo muestra a él.
+   */
+  const seleccionarPersona = (b: Beneficiario, filtrarPadron = false) => {
+    const dni = b.dni && b.dni !== "—" ? b.dni : "";
+    setDatosSeleccion(b);
+    setGuardada(null);
+    guardarSeleccion({ id: b.id, dni });
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set("persona", String(b.id));
+      if (dni) next.set("dni", dni);
+      else next.delete("dni");
+      next.delete("id");
+      return next;
+    }, { replace: true });
+    if (filtrarPadron && dni) setSearchTerm(dni);
+  };
+
+  const quitarSeleccion = () => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      ["persona", "dni", "id", "q"].forEach((k) => next.delete(k));
+      return next;
+    }, { replace: true });
+    setGuardada(null);
+    setDatosSeleccion(null);
+    guardarSeleccion(null);
+    setSelectedId(null);
+    setSearchTerm("");
+  };
 
   const cambiarSeccion = (siguiente: SeccionBeneficiarios) => {
     setSearchParams((prev) => {
@@ -295,11 +372,17 @@ export function BeneficiariosPage() {
     [beneficiariesList, selectedId],
   );
 
+  // El detalle se abre una sola vez al llegar con un id; cerrarlo no lo vuelve a abrir.
+  const detalleInicialAbierto = useRef(false);
   useEffect(() => {
+    if (detalleInicialAbierto.current || seccion !== "padron") return;
     if (!initialId || beneficiariesList.length === 0) return;
     const target = beneficiariesList.find((item) => String(item.id) === initialId);
-    if (target) setSelectedId(target.id);
-  }, [initialId, beneficiariesList]);
+    if (target) {
+      detalleInicialAbierto.current = true;
+      setSelectedId(target.id);
+    }
+  }, [initialId, beneficiariesList, seccion]);
 
   const paginacion = apiData?.pagination;
   const resumenGuardado = useRef(apiData?.resumen);
@@ -396,15 +479,54 @@ export function BeneficiariosPage() {
         })}
       </div>
 
+      {personaFoco && (
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-tile border border-guinda/30 bg-guinda/5 text-sm">
+          <div className="flex items-center gap-2 min-w-0">
+            <UserCheck className="w-4 h-4 text-guinda shrink-0" />
+            <span className="text-olivo shrink-0">Beneficiario seleccionado:</span>
+            <strong className="text-carbon truncate">
+              {personaSeleccionada?.nombre ?? `#${personaFoco.id}`}
+            </strong>
+            {personaFoco.dni && (
+              <span className="font-mono text-xs text-olivo shrink-0">DNI {personaFoco.dni}</span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={quitarSeleccion}
+            className="inline-flex items-center gap-1 text-xs font-bold text-guinda hover:underline cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+            Ver todos
+          </button>
+        </div>
+      )}
+
       {seccion === "sesiones" && (
         <HitosSesionesPanel
+          key={personaFoco?.id ?? "todos"}
+          personaInicial={personaFoco}
+          onSeleccionar={(b) => seleccionarPersona(b, true)}
           onAviso={(mensaje) => {
             notify.success(mensaje);
           }}
         />
       )}
-      {seccion === "asistencias" && <AsistenciasPage embebida />}
-      {seccion === "justificaciones" && <JustificacionesPage embebida />}
+      {seccion === "asistencias" && (
+        <AsistenciasPage
+          key={personaFoco?.id ?? "todos"}
+          embebida
+          personaInicial={personaFoco}
+          onSeleccionar={(b) => (b ? seleccionarPersona(b, true) : quitarSeleccion())}
+        />
+      )}
+      {seccion === "justificaciones" && (
+        <JustificacionesPage
+          key={personaFoco?.id ?? "todos"}
+          embebida
+          busquedaInicial={personaFoco?.dni}
+        />
+      )}
 
       {seccion === "padron" && (
       <>
@@ -465,7 +587,10 @@ export function BeneficiariosPage() {
         <BeneficiariosTable
           beneficiarios={beneficiariesList}
           isLoading={isLoading}
-          onViewDetails={(b) => setSelectedId(b.id)}
+          onViewDetails={(b) => {
+            setSelectedId(b.id);
+            seleccionarPersona(b);
+          }}
         />
       </div>
       {paginacion && paginacion.total > 0 && (

@@ -6,6 +6,7 @@ import {
   type FetchBaseQueryError,
 } from "@reduxjs/toolkit/query/react";
 import { logout } from "@/features/auth/services/authSlice";
+import { REHIDRATAR_CACHE } from "./cachePersistente";
 
 const rawEnvUrl = (import.meta.env.VITE_API_URL as string)?.trim() || "";
 let apiBase = rawEnvUrl;
@@ -83,5 +84,12 @@ export const baseApi = createApi({
   refetchOnFocus: true,
   refetchOnReconnect: true,
   refetchOnMountOrArgChange: 30,
+  // Restaura las consultas guardadas por cachePersistente.ts al recargar la página.
+  extractRehydrationInfo(action) {
+    if ((action as { type?: string }).type === REHIDRATAR_CACHE) {
+      return (action as unknown as { payload: never }).payload;
+    }
+    return undefined;
+  },
   endpoints: () => ({}),
 });

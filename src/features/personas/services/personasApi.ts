@@ -10,6 +10,8 @@ import type {
 export const personasApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getPersonas: builder.query<Persona[], { q?: string; rol?: string } | string | void>({
+      // El padrón completo lo usa el dashboard: se conserva 10 min entre pantallas.
+      keepUnusedDataFor: 10 * 60,
       query: (arg) => {
         const params: Record<string, string> = {};
         if (typeof arg === "string" && arg.trim()) {

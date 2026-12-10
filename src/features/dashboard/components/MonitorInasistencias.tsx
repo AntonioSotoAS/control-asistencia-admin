@@ -21,6 +21,19 @@ import {
 } from "lucide-react";
 import type { AlertaInasistencia } from "../types/dashboard.types";
 import { useDebounce } from "@/shared/hooks/useDebounce";
+import { Link } from "react-router";
+import { rutaBeneficiario } from "@/features/beneficiarios/utils/rutas";
+import { useTablaCliente } from "@/shared/hooks/useTablaCliente";
+import { EncabezadoOrdenable, Paginador } from "@/shared/components/TablaControles";
+
+type ClaveOrdenAlerta = "nombre" | "tipo" | "fecha" | "justificacion";
+
+const VALORES_ORDEN: Record<ClaveOrdenAlerta, (a: AlertaInasistencia) => string> = {
+  nombre: (a) => a.nombre,
+  tipo: (a) => a.tipo,
+  fecha: (a) => a.fecha,
+  justificacion: (a) => a.estadoJustificacion,
+};
 
 interface MonitorInasistenciasProps {
   alertas: AlertaInasistencia[];
@@ -78,6 +91,17 @@ export function MonitorInasistencias({
     });
   }, [alertas, filterTipo, debouncedSearch]);
 
+  const tabla = useTablaCliente<AlertaInasistencia, ClaveOrdenAlerta>({
+    items: filteredAlertas,
+    valores: VALORES_ORDEN,
+    porPaginaInicial: 10,
+  });
+
+  const cambiarFiltro = (tipo: typeof filterTipo) => {
+    setFilterTipo(tipo);
+    tabla.setPagina(1);
+  };
+
   const totalFaltas = useMemo(
     () => alertas.filter((a) => a.tipo === "FALTA").length,
     [alertas]
@@ -92,7 +116,7 @@ export function MonitorInasistencias({
   );
 
   return (
-    <div className="bg-white rounded-tile border border-linea/80 shadow-xs overflow-hidden">
+    <div className="bg-white rounded-tile border border-linea/80 shadow-xs overflow-hidden" data-tour="dashboard-monitor">
       {/* Cabecera del Monitor */}
       <div className="p-5 border-b border-linea/70 bg-[#fdfdfc] flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
         <div className="space-y-1">
@@ -101,7 +125,7 @@ export function MonitorInasistencias({
               <ShieldAlert className="w-4 h-4" />
             </div>
             <h3 className="text-base font-black text-carbon tracking-tight">
-              Monitor de Inasistencias y Tardanzas Recientes
+              Monitor de faltas y tardanzas
             </h3>
           </div>
           <p className="text-xs text-olivo pl-10">
@@ -116,7 +140,10 @@ export function MonitorInasistencias({
             type="text"
             placeholder="Buscar por nombre, DNI, teléfono o exp..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              tabla.setPagina(1);
+            }}
             className="w-full text-xs font-semibold bg-suave/80 border border-linea rounded-field pl-10 pr-4 py-2.5 text-carbon placeholder:text-carbon/40 focus:outline-none focus:border-guinda focus:bg-white transition"
           />
         </div>
@@ -126,7 +153,7 @@ export function MonitorInasistencias({
       <div className="px-5 py-3 border-b border-linea/60 bg-suave/30 flex items-center gap-2 overflow-x-auto">
         <button
           type="button"
-          onClick={() => setFilterTipo("TODOS")}
+          onClick={() => cambiarFiltro("TODOS")}
           className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${filterTipo === "TODOS"
             ? "bg-carbon text-white shadow-xs"
             : "bg-white text-olivo hover:text-carbon border border-linea/80"
@@ -137,7 +164,7 @@ export function MonitorInasistencias({
 
         <button
           type="button"
-          onClick={() => setFilterTipo("FALTA")}
+          onClick={() => cambiarFiltro("FALTA")}
           className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${filterTipo === "FALTA"
             ? "bg-rose-700 text-white shadow-xs"
             : "bg-white text-rose-800 hover:bg-rose-50 border border-rose-200"
@@ -149,7 +176,7 @@ export function MonitorInasistencias({
 
         <button
           type="button"
-          onClick={() => setFilterTipo("TARDANZA")}
+          onClick={() => cambiarFiltro("TARDANZA")}
           className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${filterTipo === "TARDANZA"
             ? "bg-amber-600 text-white shadow-xs"
             : "bg-white text-amber-800 hover:bg-amber-50 border border-amber-200"
@@ -161,7 +188,7 @@ export function MonitorInasistencias({
 
         <button
           type="button"
-          onClick={() => setFilterTipo("SIN_JUSTIFICAR")}
+          onClick={() => cambiarFiltro("SIN_JUSTIFICAR")}
           className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${filterTipo === "SIN_JUSTIFICAR"
             ? "bg-guinda text-white shadow-xs"
             : "bg-white text-olivo hover:text-carbon border border-linea/80"
@@ -189,20 +216,29 @@ export function MonitorInasistencias({
           </p>
         </div>
       ) : (
+        <>
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Beneficiario</TableHead>
-              <TableHead>Incidente / Tipo</TableHead>
-              <TableHead>Fecha y Sesión</TableHead>
+              <EncabezadoOrdenable clave="nombre" orden={tabla.orden} onOrdenar={tabla.ordenarPor}>
+                Beneficiario
+              </EncabezadoOrdenable>
+              <EncabezadoOrdenable clave="tipo" orden={tabla.orden} onOrdenar={tabla.ordenarPor}>
+                Incidente / Tipo
+              </EncabezadoOrdenable>
+              <EncabezadoOrdenable clave="fecha" orden={tabla.orden} onOrdenar={tabla.ordenarPor}>
+                Fecha y Sesión
+              </EncabezadoOrdenable>
               <TableHead>Teléfono / Contacto</TableHead>
               <TableHead>Expediente / Juzgado</TableHead>
-              <TableHead>Justificación</TableHead>
+              <EncabezadoOrdenable clave="justificacion" orden={tabla.orden} onOrdenar={tabla.ordenarPor}>
+                Justificación
+              </EncabezadoOrdenable>
               <TableHead className="text-right">Acción Rápida</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filteredAlertas.map((item) => {
+            {tabla.filasPagina.map((item) => {
               const cleanPhone = item.telefono
                 ? item.telefono.replace(/\D/g, "")
                 : "";
@@ -218,9 +254,17 @@ export function MonitorInasistencias({
                   {/* Beneficiario */}
                   <TableCell>
                     <div className="space-y-0.5">
-                      <span className="font-extrabold text-sm text-carbon block">
-                        {item.nombre}
-                      </span>
+                      {item.personaId ? (
+                        <Link
+                          to={rutaBeneficiario({ id: item.personaId, dni: item.dni }, "asistencias")}
+                          className="font-extrabold text-sm text-carbon hover:text-guinda hover:underline block"
+                          title="Ver asistencias del beneficiario"
+                        >
+                          {item.nombre}
+                        </Link>
+                      ) : (
+                        <span className="font-extrabold text-sm text-carbon block">{item.nombre}</span>
+                      )}
                       <span className="font-mono text-[11px] font-semibold text-olivo bg-suave px-2 py-0.5 rounded border border-linea/60">
                         DNI: {item.dni}
                       </span>
@@ -333,6 +377,20 @@ export function MonitorInasistencias({
             })}
           </TableBody>
         </Table>
+        <Paginador
+          pagina={tabla.pagina}
+          totalPaginas={tabla.totalPaginas}
+          total={tabla.total}
+          desde={tabla.desde}
+          hasta={tabla.hasta}
+          porPagina={tabla.porPagina}
+          onPagina={tabla.setPagina}
+          onPorPagina={tabla.setPorPagina}
+          opcionesPorPagina={[10, 25, 50]}
+          etiqueta="incidencias"
+          className="rounded-none! border-x-0! border-b-0! shadow-none!"
+        />
+        </>
       )}
     </div>
   );

@@ -10,6 +10,10 @@ import {
 } from "@/components/ui";
 import { Edit2, Trash2, Users, AlertCircle, Loader2 } from "lucide-react";
 import type { Usuario, RolUsuario } from "../types/usuario.types";
+import type { OrdenTabla } from "@/shared/hooks/useTablaCliente";
+import { EncabezadoOrdenable } from "@/shared/components/TablaControles";
+
+export type ClaveOrdenUsuario = "id" | "identificador" | "persona" | "rol" | "estado" | "creado";
 
 export function tieneRolDefinido(u: Usuario): boolean {
   if (u.esPersonaSinCuenta) return false;
@@ -31,6 +35,9 @@ interface UsuariosTableProps {
   puedeOtorgarPrivilegio?: boolean;
   privilegioEnCurso?: number | null;
   onToggleGestion?: (usuario: Usuario, gestiona: boolean) => void;
+  /** Orden activo y callback para ordenar por columna (opcional). */
+  orden?: OrdenTabla<ClaveOrdenUsuario> | null;
+  onOrdenar?: (clave: ClaveOrdenUsuario) => void;
 }
 
 export function UsuariosTable({
@@ -42,6 +49,8 @@ export function UsuariosTable({
   onDelete,
   onRetry,
   puedeOtorgarPrivilegio = false,
+  orden,
+  onOrdenar,
 }: UsuariosTableProps) {
   if (isLoading) {
     return (
@@ -112,32 +121,23 @@ export function UsuariosTable({
     }
   };
 
-  // Ordenar personas/usuarios sin rol al inicio antes de renderizar
-  const sortedUsers = [...usuarios].sort((a, b) => {
-    const hasRoleA = (a.rol || (a as any).role || (a as any).role_id) && !a.esPersonaSinCuenta && a.rol !== "sin rol" && a.rol !== "sin_rol";
-    const hasRoleB = (b.rol || (b as any).role || (b as any).role_id) && !b.esPersonaSinCuenta && b.rol !== "sin rol" && b.rol !== "sin_rol";
-    if (!hasRoleA && hasRoleB) return -1;
-    if (hasRoleA && !hasRoleB) return 1;
-    return 0;
-  });
-
   return (
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead className="w-14">ID</TableHead>
-          <TableHead>Identificador / Login</TableHead>
-          <TableHead>Persona Vinculada</TableHead>
-          <TableHead>Rol del Sistema</TableHead>
+          <EncabezadoOrdenable clave="id" orden={orden} onOrdenar={onOrdenar} className="w-14">ID</EncabezadoOrdenable>
+          <EncabezadoOrdenable clave="identificador" orden={orden} onOrdenar={onOrdenar}>Identificador / Login</EncabezadoOrdenable>
+          <EncabezadoOrdenable clave="persona" orden={orden} onOrdenar={onOrdenar}>Persona Vinculada</EncabezadoOrdenable>
+          <EncabezadoOrdenable clave="rol" orden={orden} onOrdenar={onOrdenar}>Rol del Sistema</EncabezadoOrdenable>
           {puedeOtorgarPrivilegio && <TableHead>Gestiona beneficiarios</TableHead>}
-          <TableHead>Estado</TableHead>
-          <TableHead>Fecha Creación</TableHead>
+          <EncabezadoOrdenable clave="estado" orden={orden} onOrdenar={onOrdenar}>Estado</EncabezadoOrdenable>
+          <EncabezadoOrdenable clave="creado" orden={orden} onOrdenar={onOrdenar}>Fecha Creación</EncabezadoOrdenable>
           <TableHead className="text-right">Acciones</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
           {
-            sortedUsers.map((u) => {
+            usuarios.map((u) => {
               const personaNombre =
                 u.persona?.nombres && u.persona?.apellidos
                   ? `${u.persona.nombres} ${u.persona.apellidos}`

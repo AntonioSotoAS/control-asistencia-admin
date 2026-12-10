@@ -1,6 +1,9 @@
 import type { Persona } from "@/features/personas/types/persona.types";
 import type { SesionAsistencia } from "@/features/asistencias/types/asistencia.types";
 import type { Justificacion } from "@/features/justificaciones/types/justificacion.types";
+import type { BeneficiarioHitoInfo, SesionHitoAdmin } from "@/features/hitos/types/hito.types";
+
+export type EstadoJustificacionAlerta = "SIN_JUSTIFICAR" | "PENDIENTE" | "JUSTIFICADA";
 
 export interface AlertaInasistencia {
   id: string | number;
@@ -17,42 +20,51 @@ export interface AlertaInasistencia {
   fecha: string;
   hora?: string;
   hitoNombre: string;
-  estadoJustificacion: "SIN_JUSTIFICAR" | "PENDIENTE" | "JUSTIFICADA";
+  estadoJustificacion: EstadoJustificacionAlerta;
   justificacionId?: number;
   personaCompleta?: Persona;
   sesionOriginal?: SesionAsistencia;
   justificacionOriginal?: Justificacion;
 }
 
-export interface DashboardKPIS {
-  totalFaltas: number;
-  totalTardanzas: number;
-  justificacionesPendientes: number;
-  totalBeneficiarios: number;
-  asistenciaTasa: number;
-}
+/**
+ * Situación de un beneficiario respecto a las sesiones que debe cumplir.
+ * - CUMPLIDO: asistió a todas las sesiones requeridas.
+ * - CERCA: le faltan 1 o 2 sesiones.
+ * - EN_CURSO: le faltan 3 o más sesiones.
+ * - SIN_HITO: no tiene sesiones asignadas.
+ */
+export type CategoriaCumplimiento = "CUMPLIDO" | "CERCA" | "EN_CURSO" | "SIN_HITO";
 
-export interface DashboardResumen {
-  totalBeneficiarios: number;
-  asistenciaHoyPorcentaje: number;
-  totalPresentesHoy: number;
-  totalEsperadosHoy: number;
-  justificacionesPendientes: number;
-  hitosActivos: number;
-}
-
-export interface TendenciaAsistencia {
+export interface SesionDashboard extends SesionHitoAdmin {
+  /** Fecha limpia YYYY-MM-DD. */
   dia: string;
-  presentes: number;
-  tardanzas: number;
-  faltas: number;
 }
 
-export interface ActividadReciente {
-  id: string;
-  beneficiario: string;
-  dni: string;
-  hito: string;
-  hora: string;
-  estado: "PRESENTE" | "TARDANZA" | "FALTA" | "JUSTIFICADO";
+export interface CumplimientoBeneficiario {
+  /** Clave estable: id del hito o persona. */
+  key: string;
+  hitoId: number | null;
+  personaId: number;
+  persona: BeneficiarioHitoInfo;
+  hitoNombre: string;
+  requeridas: number;
+  asistidas: number;
+  restantes: number;
+  porcentaje: number;
+  revision: string;
+  categoria: CategoriaCumplimiento;
+  /** Próxima sesión programada (hoy o futura) aún no asistida. */
+  proximaSesion: SesionDashboard | null;
+  /** Sesiones pendientes que aún no tienen fecha futura agendada. */
+  sinFechaFutura: boolean;
+  /** Sesiones pasadas sin asistencia ni justificación aprobada. */
+  faltasSinJustificar: number;
+  enRiesgo: boolean;
+}
+
+export interface SesionAgenda {
+  key: string;
+  sesion: SesionDashboard;
+  beneficiario: CumplimientoBeneficiario;
 }
