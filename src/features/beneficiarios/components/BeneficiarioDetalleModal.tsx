@@ -16,10 +16,12 @@ import {
   Activity,
   Pencil,
   Trash2,
+  KeyRound,
 } from "lucide-react";
 import { useAppSelector } from "@/app/hooks";
-import { puedeGestionarBeneficiarios } from "@/features/auth/puedeGestionar";
+import { puedeCambiarContrasena, puedeGestionarBeneficiarios } from "@/features/auth/puedeGestionar";
 import { PersonaModal } from "@/features/personas/components/PersonaModal";
+import { CambiarContrasenaModal } from "@/features/usuarios/components/CambiarContrasenaModal";
 import { useActualizarPersonaMutation } from "@/features/personas/services/personasApi";
 import {
   useEliminarSesionMutation,
@@ -73,6 +75,7 @@ export function BeneficiarioDetalleModal({
   const authUser = useAppSelector((state) => state.auth.user);
   const puedeGestionar = puedeGestionarBeneficiarios(authUser);
   const [editando, setEditando] = useState(false);
+  const [cambiandoContrasena, setCambiandoContrasena] = useState(false);
   const [sesionAEliminar, setSesionAEliminar] = useState<number | null>(null);
   const [accionError, setAccionError] = useState<string | null>(null);
   const [actualizarPersona, { isLoading: guardandoDatos }] = useActualizarPersonaMutation();
@@ -174,6 +177,16 @@ export function BeneficiarioDetalleModal({
                 leftIcon={<Pencil className="w-3.5 h-3.5" />}
               >
                 Editar datos
+              </Button>
+            )}
+            {beneficiario.usuario?.id && puedeCambiarContrasena(authUser, beneficiario.usuario.rol) && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCambiandoContrasena(true)}
+                leftIcon={<KeyRound className="w-3.5 h-3.5" />}
+              >
+                Cambiar contraseña
               </Button>
             )}
             <Badge variant={seguimientoConfig.variant} className="px-3 py-1 font-bold">
@@ -482,6 +495,20 @@ export function BeneficiarioDetalleModal({
         onSaveCreate={async () => undefined}
         onSaveUpdate={guardarDatos}
         isLoading={guardandoDatos}
+      />
+
+      <CambiarContrasenaModal
+        key={cambiandoContrasena ? "abierto" : "cerrado"}
+        cuenta={
+          cambiandoContrasena && beneficiario.usuario
+            ? {
+                id: beneficiario.usuario.id,
+                identificador: beneficiario.usuario.identificador,
+                nombre: beneficiario.nombre,
+              }
+            : null
+        }
+        onClose={() => setCambiandoContrasena(false)}
       />
     </>
   );
