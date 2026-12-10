@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { NavLink, useNavigate } from "react-router";
 import {
   LayoutDashboard,
@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/shared/utils/cn";
+import { Button, Modal } from "@/components/ui";
 import { useAppDispatch, useAppSelector } from "@/app/hooks";
 import { logout } from "@/features/auth/services/authSlice";
 import { baseApi } from "@/shared/services/baseApi";
@@ -94,15 +95,19 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
     });
   }, [codigosPermitidos]);
 
+  // Comparte caché con el dashboard; no se vuelve a pedir al volver a la pestaña.
   const { data: justificaciones } = useGetJustificacionesQuery(undefined, {
     skip: !authUser,
+    refetchOnFocus: false,
+    refetchOnMountOrArgChange: 5 * 60,
   });
 
   const pendingJustificaciones = justificaciones?.filter(
     (j) => (j.estado || "PENDIENTE").toUpperCase() === "PENDIENTE"
   ).length;
 
-  const [logoutMutation] = useLogoutMutation();
+  const [logoutMutation, { isLoading: cerrandoSesion }] = useLogoutMutation();
+  const [confirmarSalida, setConfirmarSalida] = useState(false);
 
   const handleLogout = async () => {
     try {
@@ -112,7 +117,8 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
     }
     dispatch(logout());
     dispatch(baseApi.util.resetApiState());
-    navigate("/login");
+    // replace: la pantalla actual sale del historial; "Atrás" no vuelve al panel.
+    navigate("/login", { replace: true });
   };
 
   return (
@@ -245,7 +251,7 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
             </div>
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={() => setConfirmarSalida(true)}
               className="p-1.5 rounded-lg text-olivo hover:text-red-700 hover:bg-red-50 transition"
               title="Cerrar sesión"
             >
@@ -254,6 +260,33 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
           </div>
         </div>
       </aside>
+
+      <Modal
+        isOpen={confirmarSalida}
+        onClose={() => !cerrandoSesion && setConfirmarSalida(false)}
+        title="¿Cerrar sesión?"
+        description="Saldrá del panel y tendrá que volver a ingresar su usuario y contraseña."
+        maxWidth="sm"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setConfirmarSalida(false)} disabled={cerrandoSesion}>
+              Cancelar
+            </Button>
+            <Button
+              variant="primary"
+              onClick={handleLogout}
+              isLoading={cerrandoSesion}
+              leftIcon={<LogOut className="w-4 h-4" />}
+            >
+              Cerrar sesión
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-sm text-carbon">
+          Los cambios ya guardados se conservan. Lo que esté sin guardar en formularios abiertos se perderá.
+        </p>
+      </Modal>
     </>
   );
 }
