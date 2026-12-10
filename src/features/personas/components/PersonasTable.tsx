@@ -7,7 +7,7 @@ import {
   TableCell,
   Button,
 } from "@/components/ui";
-import { Edit2, Trash2, Users, AlertCircle, Loader2, Phone, Mail, Scale, UserPlus } from "lucide-react";
+import { Edit2, Trash2, Users, AlertCircle, Loader2, Phone, Mail, Scale, UserPlus, KeyRound } from "lucide-react";
 import type { Persona } from "../types/persona.types";
 import { getSeguimientoBadge } from "@/features/beneficiarios/components/BeneficiariosTable";
 import type { OrdenTabla } from "@/shared/hooks/useTablaCliente";
@@ -23,6 +23,10 @@ interface PersonasTableProps {
   onEdit: (persona: Persona) => void;
   onDelete: (persona: Persona) => void;
   onCrearCuenta?: (persona: Persona) => void;
+  /** Cambiar la contraseña de la cuenta vinculada (solo personas con cuenta). */
+  onCambiarContrasena?: (persona: Persona) => void;
+  /** Si la cuenta de la persona admite el cambio de contraseña por el usuario actual. */
+  puedeCambiarContrasena?: (persona: Persona) => boolean;
   onRetry?: () => void;
   /** Orden activo y callback para ordenar por columna (opcional). */
   orden?: OrdenTabla<ClaveOrdenPersona> | null;
@@ -37,6 +41,8 @@ export function PersonasTable({
   onEdit,
   onDelete,
   onCrearCuenta,
+  onCambiarContrasena,
+  puedeCambiarContrasena = () => true,
   onRetry,
   orden,
   onOrdenar,
@@ -198,6 +204,18 @@ export function PersonasTable({
                   >
                     <UserPlus className="w-3 h-3 mr-1" />
                     + Cuenta
+                  </Button>
+                )}
+                {onCambiarContrasena && p.usuario && puedeCambiarContrasena(p) && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onCambiarContrasena(p)}
+                    className="p-1.5 h-8 w-8 text-olivo hover:text-guinda"
+                    title="Cambiar contraseña"
+                    aria-label="Cambiar contraseña"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
                   </Button>
                 )}
                 <Button
