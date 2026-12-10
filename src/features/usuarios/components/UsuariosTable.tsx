@@ -8,7 +8,7 @@ import {
   Badge,
   Button,
 } from "@/components/ui";
-import { Edit2, Trash2, Users, AlertCircle, Loader2 } from "lucide-react";
+import { Edit2, Trash2, Users, AlertCircle, Loader2, KeyRound } from "lucide-react";
 import type { Usuario, RolUsuario } from "../types/usuario.types";
 import type { OrdenTabla } from "@/shared/hooks/useTablaCliente";
 import { EncabezadoOrdenable } from "@/shared/components/TablaControles";
@@ -29,6 +29,10 @@ interface UsuariosTableProps {
   error?: unknown;
   onEdit: (usuario: Usuario) => void;
   onDelete: (usuario: Usuario) => void;
+  /** Abre el cambio de contraseña de la cuenta. */
+  onCambiarContrasena?: (usuario: Usuario) => void;
+  /** Si la cuenta admite el cambio de contraseña por el usuario actual. */
+  puedeCambiarContrasena?: (usuario: Usuario) => boolean;
   onAsignarRol?: (usuario: Usuario) => void;
   onRetry?: () => void;
   /** Solo el superadmin ve y cambia este privilegio en los asistentes. */
@@ -47,6 +51,8 @@ export function UsuariosTable({
   error,
   onEdit,
   onDelete,
+  onCambiarContrasena,
+  puedeCambiarContrasena = () => true,
   onRetry,
   puedeOtorgarPrivilegio = false,
   orden,
@@ -202,6 +208,18 @@ export function UsuariosTable({
 
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-1">
+                      {onCambiarContrasena && !u.esPersonaSinCuenta && puedeCambiarContrasena(u) && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onCambiarContrasena(u)}
+                          className="p-1.5 h-8 w-8 text-olivo hover:text-guinda"
+                          title="Cambiar contraseña"
+                          aria-label="Cambiar contraseña"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
                       <Button
                         variant="ghost"
                         size="sm"

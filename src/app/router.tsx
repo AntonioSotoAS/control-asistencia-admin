@@ -32,7 +32,7 @@ export function AppRouter() {
         <Route path="usuarios" element={<CuentasAccesoPage />} />
         <Route path="cuentas" element={<CuentasAccesoPage />} />
         <Route path="cuentas-acceso" element={<CuentasAccesoPage />} />
-        <Route path="personas" element={<CuentasAccesoPage defaultTab="personas" />} />
+        <Route path="personas" element={<CuentasAccesoPage />} />
         <Route path="roles" element={<RolesPage />} />
         <Route path="pantallas" element={<PantallasPage />} />
         <Route path="faqs" element={<FaqsPage />} />
