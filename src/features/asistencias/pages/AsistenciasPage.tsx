@@ -1,6 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
 import { AsistenciasTable } from "../components/AsistenciasTable";
-import { BeneficiariosSkeleton, HitosSkeleton, PersonaSeleccionadaSkeleton } from "../components/AsistenciasSkeletons";
 import { RegistroAsistenciaModal } from "../components/RegistroAsistenciaModal";
 import { EditarFechaSesionModal } from "../components/EditarFechaSesionModal";
 import { AgendarFechasModal } from "@/features/hitos/components/AgendarFechasModal";
@@ -37,7 +36,6 @@ import {
   useEditarFechasHitoMutation,
 } from "@/features/hitos/services/hitosApi";
 import type { Beneficiario } from "@/features/beneficiarios/types/beneficiario.types";
-import type { PersonaSeleccionada } from "@/features/beneficiarios/utils/rutas";
 import type {
   RegistrarSesionPayload,
   SesionAsistencia,
@@ -110,26 +108,23 @@ function Paginador({
 export function AsistenciasPage({
   embebida = false,
   personaInicial,
-  onSeleccionar,
 }: {
   embebida?: boolean;
-  /** Beneficiario que se abre seleccionado (llega desde otra pantalla o pestaña). */
-  personaInicial?: PersonaSeleccionada | null;
-  /** Avisa al contenedor al elegir o quitar un beneficiario, para mantenerlo en las demás pestañas. */
-  onSeleccionar?: (beneficiario: Beneficiario | null) => void;
+  /** Beneficiario que se abre seleccionado (llega desde otra pantalla). */
+  personaInicial?: { id: number; dni?: string } | null;
 }) {
   const [searchTerm, setSearchTerm] = useState("");
   const debouncedSearch = useDebounce(searchTerm, 300);
 
   // Beneficiario seleccionado para flujo jerárquico
   const [seleccionManual, setSelectedBeneficiario] =
-    useState<Beneficiario | null>(personaInicial?.datos ?? null);
+    useState<Beneficiario | null>(null);
 
   // Selección automática de la persona recibida; se descarta si el usuario la quita.
   const [autoDescartada, setAutoDescartada] = useState(false);
-  const { data: busquedaPersonaInicial, isLoading: cargandoPersonaInicial } = useGetBeneficiariosQuery(
+  const { data: busquedaPersonaInicial } = useGetBeneficiariosQuery(
     { q: personaInicial?.dni ?? "", page: 1, limit: 15 },
-    { skip: !personaInicial?.dni || Boolean(personaInicial?.datos) || autoDescartada },
+    { skip: !personaInicial?.dni || autoDescartada },
   );
   const personaAuto =
     personaInicial && !autoDescartada
@@ -167,11 +162,8 @@ export function AsistenciasPage({
 
   // 1. Consulta de beneficiarios para búsqueda por Nombre o DNI
   const busquedaLista = debouncedSearch.trim().length >= 2;
-  // currentData queda vacío mientras se piden otros argumentos (otra búsqueda o página):
-  // ahí se muestra el skeleton; un refresco en segundo plano mantiene los datos visibles.
   const {
     data: listadoBeneficiarios,
-    currentData: beneficiariosActuales,
     isFetching: isFetchingBeneficiarios,
   } = useGetBeneficiariosQuery(
     {
@@ -187,7 +179,6 @@ export function AsistenciasPage({
   // 2. Consulta de hitos del beneficiario seleccionado
   const {
     data: hitosBeneficiarioData,
-    currentData: hitosActuales,
     isFetching: isFetchingHitos,
     refetch: refetchHitos,
   } = useGetHitosAdminQuery(
@@ -225,7 +216,6 @@ export function AsistenciasPage({
 
   const {
     data: sesionesHito = [],
-    currentData: sesionesHitoActuales,
     isLoading: isLoadingSesionesHito,
     isFetching: isFetchingSesionesHito,
     refetch: refetchSesionesHito,
@@ -235,7 +225,6 @@ export function AsistenciasPage({
 
   const {
     data: listadoSesiones,
-    currentData: sesionesGlobalActuales,
     isLoading: isLoadingSesionesGlobal,
     isFetching: isFetchingSesionesGlobal,
     refetch: refetchSesionesGlobal,
@@ -249,12 +238,8 @@ export function AsistenciasPage({
   );
 
   const sesiones = viewMode === "global" ? (listadoSesiones?.items ?? []) : sesionesHito;
+  const isLoadingSesiones = viewMode === "global" ? isLoadingSesionesGlobal : isLoadingSesionesHito;
   const isFetchingSesiones = viewMode === "global" ? isFetchingSesionesGlobal : isFetchingSesionesHito;
-  const isLoadingSesiones =
-    (viewMode === "global" ? isLoadingSesionesGlobal : isLoadingSesionesHito) ||
-    (isFetchingSesiones && !(viewMode === "global" ? sesionesGlobalActuales : sesionesHitoActuales));
-  const cargandoBeneficiarios = isFetchingBeneficiarios && !beneficiariosActuales;
-  const cargandoHitos = isFetchingHitos && !hitosActuales;
   const refetchSesiones = viewMode === "global" ? refetchSesionesGlobal : refetchSesionesHito;
   const paginacionSesiones = listadoSesiones?.pagination;
 
@@ -322,14 +307,12 @@ export function AsistenciasPage({
     setSelectedBeneficiario(b);
     setSearchTerm("");
     setViewMode("jerarquico");
-    onSeleccionar?.(b);
   };
 
   const handleClearBeneficiario = () => {
     setSelectedBeneficiario(null);
     setAutoDescartada(true);
     setSelectedHitoId(null);
-    onSeleccionar?.(null);
   };
 
   const handleOpenRegistrarGeneral = () => {
@@ -453,9 +436,7 @@ export function AsistenciasPage({
       {/* Flujo 1: Búsqueda y Selección por Beneficiario */}
       {viewMode === "jerarquico" && (
         <div className="space-y-4">
-          {!selectedBeneficiario && cargandoPersonaInicial ? (
-            <PersonaSeleccionadaSkeleton />
-          ) : !selectedBeneficiario ? (
+          {!selectedBeneficiario ? (
             /* Buscador de Persona por Nombre o DNI */
             <div className="bg-white p-5 rounded-tile border border-linea/80 shadow-xs space-y-4" data-tour="asistencias-buscar">
               <div className="space-y-1">
@@ -493,12 +474,8 @@ export function AsistenciasPage({
                   )}
                 </div>
 
-                <div
-                  className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"
-                  aria-busy={cargandoBeneficiarios}
-                >
-                  {cargandoBeneficiarios && <BeneficiariosSkeleton />}
-                  {!cargandoBeneficiarios && beneficiarios.map((b) => (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {beneficiarios.map((b) => (
                     <div
                       key={b.id}
                       onClick={() => handleSelectBeneficiario(b)}
@@ -603,7 +580,7 @@ export function AsistenciasPage({
                   leftIcon={<X className="w-3.5 h-3.5 text-olivo" />}
                   className="font-bold shrink-0 self-end md:self-center"
                 >
-                  Cambiar Beneficiarioss
+                  Cambiar Beneficiario
                 </Button>
               </div>
 
@@ -621,9 +598,7 @@ export function AsistenciasPage({
                   )}
                 </div>
 
-                {cargandoHitos ? (
-                  <HitosSkeleton />
-                ) : hitosBeneficiario.length === 0 ? (
+                {hitosBeneficiario.length === 0 ? (
                   <div className="p-6 rounded-field bg-amber-700 border border-amber-900 text-white text-xs flex items-center gap-2 shadow-sm">
                     <AlertCircle className="w-4 h-4 text-white shrink-0" />
                     <span>Este beneficiario aún no tiene fechas de hitos ni sesiones programadas.</span>
